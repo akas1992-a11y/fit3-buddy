@@ -1,6 +1,15 @@
 import Foundation
 import Combine
+import CoreLocation
 import HealthKit
+
+struct HealthRoute: Identifiable {
+    let id: UUID
+    let workoutType: String
+    let workoutStartDate: Date
+    let sourceName: String
+    let coordinates: [CLLocationCoordinate2D]
+}
 
 struct HealthReading: Identifiable {
     let id: UUID
@@ -30,6 +39,7 @@ struct HealthReading: Identifiable {
 @MainActor
 final class HealthDataStore: ObservableObject {
     @Published private(set) var readings: [HealthReading] = []
+    @Published private(set) var routes: [HealthRoute] = []
     @Published private(set) var isAvailable = HKHealthStore.isHealthDataAvailable()
     @Published private(set) var isLoading = false
     @Published private(set) var lastSync: Date?
@@ -113,6 +123,7 @@ final class HealthDataStore: ObservableObject {
         guard let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return nil }
         types.insert(sleep)
         types.insert(HKObjectType.workoutType())
+        types.insert(HKSeriesType.workoutRoute())
         return types
     }
 
@@ -158,6 +169,89 @@ final class HealthDataStore: ObservableObject {
                 }
             }
         }
+    }
+
+    private func loadRoutes(since start: Date, completion: @escaping ([HealthRoute]) -> Void) {
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let query = HKSampleQuery(sampleType: HKObjectType.workoutType(), predicate: predicate, limit: 500,
+                                  sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { [weak self] _, samples, error in
+            guard let self, error == nil else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let workouts = (samples ?? []).compactMap { $0 as? HKWorkout }
+            guard !workouts.isEmpty else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var collected: [HealthRoute] = []
+            guard let routeType = HKSeriesType.workoutRoute() as HKSampleType? else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            for workout in workouts {
+                group.enter()
+                let routeSamplesQuery = HKAnchoredObjectQuery(type: routeType,
+                                                              predicate: HKQuery.predicateForObjects(from: workout),
+                                                              anchor: nil,
+                                                              limit: HKObjectQueryNoLimit) { [weak self] _, objects, _, _, queryError in
+                    guard let self, queryError == nil else {
+                        group.leave()
+                        return
+                    }
+                    let routeSamples = (objects ?? []).compactMap { $0 as? HKWorkoutRoute }
+                    guard !routeSamples.isEmpty else {
+                        group.leave()
+                        return
+                    }
+                    let routeGroup = DispatchGroup()
+                    for route in routeSamples {
+                        routeGroup.enter()
+                        let locationLock = NSLock()
+                        var coordinates: [CLLocationCoordinate2D] = []
+                        let routeQuery = HKWorkoutRouteQuery(route: route) { _, locations, done, routeError in
+                            if let routeError {
+                                _ = routeError
+                                routeGroup.leave()
+                                return
+                            }
+                            if let locations {
+                                locationLock.lock()
+                                coordinates.append(contentsOf: locations.map(\.coordinate).filter(CLLocationCoordinate2DIsValid))
+                                locationLock.unlock()
+                            }
+                            guard done else { return }
+                            locationLock.lock()
+                            let points = coordinates
+                            locationLock.unlock()
+                            if points.count >= 2 {
+                                let value = HealthRoute(id: route.uuid,
+                                                        workoutType: workout.workoutActivityType.name,
+                                                        workoutStartDate: workout.startDate,
+                                                        sourceName: route.sourceRevision.source.name,
+                                                        coordinates: points)
+                                lock.lock()
+                                collected.append(value)
+                                lock.unlock()
+                            }
+                            routeGroup.leave()
+                        }
+                        self.store.execute(routeQuery)
+                    }
+                    routeGroup.notify(queue: .main) { group.leave() }
+                }
+                self.store.execute(routeSamplesQuery)
+            }
+            group.notify(queue: .main) {
+                lock.lock()
+                let result = collected.sorted { $0.workoutStartDate < $1.workoutStartDate }
+                lock.unlock()
+                completion(result)
+            }
+        }
+        store.execute(query)
     }
 
     private nonisolated static func decode(_ sample: HKSample) -> [HealthReading] {

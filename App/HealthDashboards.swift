@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import MapKit
 
 enum HealthDashboard: String, CaseIterable, Identifiable {
     case heart, oxygenStress, sleep, fitness, movement, overall
@@ -226,8 +227,8 @@ struct HealthDashboardDetailView: View {
         .sheet(item: $selectedMetric) { metric in
             NavigationStack {
                 HealthMetricDetailView(metric: metric, samples: readings, healthReadings: healthRecords(for: metric),
-                                       latest: band.liveHeartRateBPM, lastUpdated: band.heartRateLastUpdated,
-                                       healthLastSync: healthData.lastSync)
+                                       routes: matchingRoutes, latest: band.liveHeartRateBPM,
+                                       lastUpdated: band.heartRateLastUpdated, healthLastSync: healthData.lastSync)
                     .navigationTitle(metric.name)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { selectedMetric = nil } } }
@@ -261,6 +262,11 @@ struct HealthDashboardDetailView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var matchingRoutes: [HealthRoute] {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast
+        return healthData.routes.filter { $0.workoutStartDate >= cutoff }
     }
 
     private var sleepStageRecords: [HealthReading] {
@@ -367,6 +373,16 @@ struct HealthDashboardDetailView: View {
     }
 
     private func presentation(for metric: HealthMetric) -> MetricPresentation {
+        if metric.id == "sensor.gps" {
+            guard let latest = matchingRoutes.last else {
+                return .init(value: "Data unavailable", source: "No Apple Health workout routes found",
+                             timestamp: healthData.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Not synced", available: false)
+            }
+            let sources = Set(matchingRoutes.map(\.sourceName)).sorted()
+            return .init(value: "\(matchingRoutes.count) recorded routes",
+                         source: sources.joined(separator: ", "),
+                         timestamp: latest.workoutStartDate.formatted(date: .abbreviated, time: .shortened), available: true)
+        }
         if metric.id.hasPrefix("overall.") { return overallPresentation(for: metric) }
         let bandSamples = readings
         if metric.id == "hr.current", let latest = band.liveHeartRateBPM,
@@ -606,6 +622,7 @@ private struct HealthMetricDetailView: View {
     let metric: HealthMetric
     let samples: [BandHeartRateSample]
     let healthReadings: [HealthReading]
+    let routes: [HealthRoute]
     let latest: Int?
     let lastUpdated: Date?
     let healthLastSync: Date?
@@ -618,7 +635,24 @@ private struct HealthMetricDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if isHeartMetric && !relevantSamples.isEmpty {
+                if metric.id == "sensor.gps" && !routes.isEmpty {
+                    ForEach(routes) { route in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("\(route.workoutType) · \(route.workoutStartDate.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.headline)
+                            Text("Source: \(route.sourceName)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Map {
+                                MapPolyline(coordinates: route.coordinates)
+                                    .stroke(.blue, lineWidth: 4)
+                            }
+                            .mapStyle(.standard)
+                            .frame(height: 230)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                    }
+                } else if isHeartMetric && !relevantSamples.isEmpty {
                     Chart(relevantSamples) { sample in
                         LineMark(x: .value("Time", sample.date), y: .value("BPM", sample.bpm))
                             .interpolationMethod(.linear)
@@ -656,8 +690,8 @@ private struct HealthMetricDetailView: View {
                 Divider()
                 infoRow("Metric", metric.name)
                 infoRow("Unit", metric.unit.isEmpty ? "Not applicable" : metric.unit)
-                infoRow("Source", !healthReadings.isEmpty ? sourceLabel(healthReadings) : (isHeartMetric ? "Galaxy Fit3 Bluetooth readings received by Fit3 Buddy" : "No verified source available"))
-                infoRow("Measurement time", (healthReadings.last?.endDate ?? lastUpdated)?.formatted(date: .complete, time: .standard) ?? "No reading received")
+                infoRow("Source", metric.id == "sensor.gps" && !routes.isEmpty ? Set(routes.map(\.sourceName)).sorted().joined(separator: ", ") : (!healthReadings.isEmpty ? sourceLabel(healthReadings) : (isHeartMetric ? "Galaxy Fit3 Bluetooth readings received by Fit3 Buddy" : "No verified source available")))
+                infoRow("Measurement time", (routes.last?.workoutStartDate ?? healthReadings.last?.endDate ?? lastUpdated)?.formatted(date: .complete, time: .standard) ?? "No reading received")
                 infoRow("Last sync", healthLastSync?.formatted(date: .complete, time: .standard) ?? lastUpdated?.formatted(date: .complete, time: .standard) ?? "No sync yet")
                 if isHeartMetric, let latest, let lastUpdated, Date().timeIntervalSince(lastUpdated) <= 120 {
                     infoRow("Latest available", "\(latest) BPM")

@@ -20,7 +20,7 @@ button.addEventListener('click', async () => {
   try {
     device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: 'Galaxy Fit3' }, { namePrefix: 'SM-R390' }],
-      optionalServices: ['00001a1a-0000-1000-8000-00805f9b34fb']
+      optionalServices: ['heart_rate', '00001a1a-0000-1000-8000-00805f9b34fb']
     });
     statusText.textContent = 'Connecting…';
     detail.textContent = 'Accept any pairing prompt on your iPhone.';
@@ -38,6 +38,26 @@ button.addEventListener('click', async () => {
     }
     results.hidden = false;
     detail.textContent = services.length ? `${services.length} Bluetooth service${services.length === 1 ? '' : 's'} found. This confirms a link; health data still needs protocol support.` : 'Connected, but no readable services were listed.';
+    const heartService = services.find(s => s.uuid === '0000180d-0000-1000-8000-00805f9b34fb');
+    const hrHint = document.querySelector('#hr-hint');
+    if (heartService) {
+      try {
+        const measurement = await heartService.getCharacteristic('heart_rate_measurement');
+        await measurement.startNotifications();
+        measurement.addEventListener('characteristicvaluechanged', event => {
+          const data = event.target.value;
+          const flags = data.getUint8(0);
+          const bpm = flags & 1 ? data.getUint16(1, true) : data.getUint8(1);
+          document.querySelector('#bpm').textContent = bpm;
+          document.querySelector('#heart-rate').hidden = false;
+        });
+        hrHint.textContent = 'Waiting for the Fit3 to send a heart-rate reading… Keep the band snug on your wrist.';
+      } catch (e) {
+        hrHint.textContent = 'The Fit3 advertises heart-rate support, but it did not allow a live reading in this connection.';
+      }
+    } else {
+      hrHint.textContent = 'No standard heart-rate service was reported in this connection.';
+    }
     document.querySelector('#disconnect').hidden = false;
     button.textContent = 'Connected';
   } catch (e) {

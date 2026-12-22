@@ -1,6 +1,6 @@
 name: Fit3Buddy
 options:
-  bundleIdPrefix: com.fit3bridge
+  bundleIdPrefix: com.akas1992
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -27,12 +27,12 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Fit3 Bridge
+        CFBundleDisplayName: Fit3 Buddy
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSBluetoothAlwaysUsageDescription: Fit3 Bridge connects to your Galaxy Fit3 band to show notifications and sync data.
+        NSBluetoothAlwaysUsageDescription: Fit3 Buddy connects to your Galaxy Fit3 band to show notifications and sync data.
         UIBackgroundModes: [bluetooth-central, audio]
     settings:
       base:
@@ -40,5 +40,3 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.akas1992.fit3buddy.app
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
-        # Personal Team (free Apple ID) – set here, not only in Xcode, or xcodegen will wipe it.
-        DEVELOPMENT_TEAM: DX6K78B9BF

@@ -15,6 +15,7 @@ struct Fit3BuddyApp: App {
             ContentView()
                 .environmentObject(BandManager.shared)
                 .environmentObject(Logbook.shared)
+                .environmentObject(HealthDataStore())
         }
     }
 }

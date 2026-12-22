@@ -33,11 +33,13 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: Fit3 Buddy connects to your Galaxy Fit3 band to show notifications and sync data.
+        NSHealthShareUsageDescription: Fit3 Buddy reads health measurements synced by Fit3 Bridge so it can show their values, history, source, and timestamp. Fit3 Buddy does not write to Apple Health.
         UIBackgroundModes: [bluetooth-central, audio]
     settings:
       base:
         # Change this if Xcode says the bundle id is taken (must be unique per Apple ID).
         PRODUCT_BUNDLE_IDENTIFIER: com.akas1992.fit3buddy.app
+        CODE_SIGN_ENTITLEMENTS: App/Fit3Buddy.entitlements
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

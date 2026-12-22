@@ -159,6 +159,7 @@ private enum HealthRange: String, CaseIterable, Identifiable {
 struct HealthDashboardDetailView: View {
     let dashboard: HealthDashboard
     @EnvironmentObject private var band: BandManager
+    @EnvironmentObject private var healthData: HealthDataStore
     @State private var range: HealthRange = .day
     @State private var selectedMetric: HealthMetric?
 
@@ -173,6 +174,24 @@ struct HealthDashboardDetailView: View {
                 Text(dashboard.subtitle)
                     .font(.body)
                     .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(healthData.status)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        if healthData.lastSync == nil { healthData.connectAndSync() }
+                        else { healthData.refresh() }
+                    } label: {
+                        Label(healthData.isLoading ? "Syncing…" : (healthData.lastSync == nil ? "Connect Apple Health" : "Refresh Apple Health"),
+                              systemImage: healthData.isLoading ? "arrow.triangle.2.circlepath" : "heart.text.square")
+                            .font(.body.weight(.semibold))
+                    }
+                    .disabled(healthData.isLoading || !healthData.isAvailable)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                 Picker("Date range", selection: $range) {
                     ForEach(HealthRange.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -206,8 +225,9 @@ struct HealthDashboardDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $selectedMetric) { metric in
             NavigationStack {
-                HealthMetricDetailView(metric: metric, samples: readings, latest: band.liveHeartRateBPM,
-                                       lastUpdated: band.heartRateLastUpdated)
+                HealthMetricDetailView(metric: metric, samples: readings, healthReadings: healthRecords(for: metric),
+                                       latest: band.liveHeartRateBPM, lastUpdated: band.heartRateLastUpdated,
+                                       healthLastSync: healthData.lastSync)
                     .navigationTitle(metric.name)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { selectedMetric = nil } } }
@@ -240,28 +260,140 @@ struct HealthDashboardDetailView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    private func healthRecords(for metric: HealthMetric) -> [HealthReading] {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast
+        let kind: String?
+        switch metric.id {
+        case "hr.resting": kind = "restingHeartRate"
+        case "hr.current", "hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends", "hr.workout": kind = "heartRate"
+        case "spo2.current", "spo2.minimum", "spo2.maximum", "spo2.average", "spo2.overnight", "spo2.trends", "sleep.spo2": kind = "oxygenSaturation"
+        case "sleep.duration", "sleep.asleep": kind = "sleepREM"
+        case "sleep.awake": kind = "sleepAwake"
+        case "sleep.rem": kind = "sleepREM"
+        case "sleep.light": kind = "sleepCore"
+        case "sleep.deep": kind = "sleepDeep"
+        case "sleep.start", "sleep.wake", "sleep.history", "sleep.consistency": kind = "sleepREM"
+        case "activity.steps": kind = "stepCount"
+        case "activity.distance", "workout.distance": kind = "distanceWalkingRunning"
+        case "activity.calories", "activity.activeCalories": kind = "activeEnergyBurned"
+        case "activity.totalCalories": kind = "basalEnergyBurned"
+        case "activity.minutes": kind = "appleExerciseTime"
+        case "activity.floors", "sensor.elevation": kind = "flightsClimbed"
+        case "workout.walk", "workout.run", "workout.cycle", "workout.swim", "workout.other", "workout.duration", "workout.pace", "workout.speed": kind = "workout"
+        default: kind = nil
+        }
+        guard let kind else { return [] }
+        let sleepKinds = ["sleepREM", "sleepCore", "sleepDeep", "sleepAwake", "sleepUnspecified", "sleepInBed"]
+        if metric.id.hasPrefix("sleep.") && !["sleep.start", "sleep.wake", "sleep.history", "sleep.consistency"].contains(metric.id) {
+            return healthData.readings.filter { sleepKinds.contains($0.kind) && $0.startDate >= cutoff }
+                .sorted { $0.startDate < $1.startDate }
+        }
+        return healthData.records(kind, since: cutoff)
+    }
+
     private func presentation(for metric: HealthMetric) -> MetricPresentation {
-        let samples = readings
+        let bandSamples = readings
         if metric.id == "hr.current", let latest = band.liveHeartRateBPM,
            let date = band.heartRateLastUpdated, Date().timeIntervalSince(date) <= 120 {
             return .init(value: "\(latest)", source: "Galaxy Fit3 • Bluetooth heart-rate measurement",
                          timestamp: date.formatted(date: .abbreviated, time: .shortened), available: true)
         }
-        if ["hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends"].contains(metric.id), !samples.isEmpty {
-            let values = samples.map(\.bpm)
+        let records = healthRecords(for: metric)
+        if metric.id == "hr.current" || metric.id == "hr.resting" {
+            if let latest = records.last {
+                return readingPresentation(latest, value: "\(Int(latest.value.rounded()))", unit: "BPM")
+            }
+        }
+        if ["hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends"].contains(metric.id) {
+            let values = bandSamples.map(\.bpm).map(Double.init) + healthRecords(for: .init(id: "hr.history", name: "", unit: "")).map(\.value)
+            if !values.isEmpty {
+                let value: String
+                switch metric.id {
+                case "hr.minimum": value = "\(Int(values.min()!.rounded()))"
+                case "hr.maximum": value = "\(Int(values.max()!.rounded()))"
+                case "hr.average": value = "\(Int((values.reduce(0, +) / Double(values.count)).rounded()))"
+                default: value = "\(values.count) readings"
+                }
+                let latestDate = healthData.readings.filter { $0.kind == "heartRate" }.last?.startDate ?? band.heartRateLastUpdated
+                return .init(value: value, source: bandSamples.isEmpty ? sourceLabel(healthData.readings.filter { $0.kind == "heartRate" }) : "Galaxy Fit3 Bluetooth / Apple Health records",
+                             timestamp: latestDate?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable", available: true)
+            }
+        }
+        if metric.id.hasPrefix("spo2."), !records.isEmpty {
+            let values = records.map(\.value)
             let value: String
             switch metric.id {
-            case "hr.minimum": value = "\(values.min() ?? 0)"
-            case "hr.maximum": value = "\(values.max() ?? 0)"
-            case "hr.average": value = "\(Int((Double(values.reduce(0, +)) / Double(values.count)).rounded()))"
-            case "hr.history": value = "\(samples.count) readings"
-            default: value = "\(samples.count) readings"
+            case "spo2.minimum": value = "\(Int(values.min()!.rounded()))"
+            case "spo2.maximum": value = "\(Int(values.max()!.rounded()))"
+            case "spo2.average": value = "\(Int((values.reduce(0, +) / Double(values.count)).rounded()))"
+            default: value = "\(Int(records.last!.value.rounded()))"
             }
-            return .init(value: value, source: "Calculated from Fit3 readings captured by Fit3 Buddy",
-                         timestamp: band.heartRateLastUpdated?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable", available: true)
+            return readingPresentation(records.last!, value: value, unit: "%")
         }
-        return .init(value: "Data unavailable", source: "No verified source available in this app",
-                     timestamp: "Unavailable", available: false)
+        if metric.id.hasPrefix("sleep.") {
+            let sleep = healthData.readings.filter { ["sleepREM", "sleepCore", "sleepDeep", "sleepUnspecified", "sleepAwake"].contains($0.kind) && $0.startDate >= (Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast) }
+            if !sleep.isEmpty {
+                let relevant: [HealthReading]
+                switch metric.id {
+                case "sleep.awake": relevant = sleep.filter { $0.kind == "sleepAwake" }
+                case "sleep.rem": relevant = sleep.filter { $0.kind == "sleepREM" }
+                case "sleep.light": relevant = sleep.filter { $0.kind == "sleepCore" }
+                case "sleep.deep": relevant = sleep.filter { $0.kind == "sleepDeep" }
+                case "sleep.start": return readingPresentation(sleep.min(by: { $0.startDate < $1.startDate })!, value: sleep.min(by: { $0.startDate < $1.startDate })!.startDate.formatted(date: .abbreviated, time: .shortened), unit: "")
+                case "sleep.wake": return readingPresentation(sleep.max(by: { $0.endDate < $1.endDate })!, value: sleep.max(by: { $0.endDate < $1.endDate })!.endDate.formatted(date: .abbreviated, time: .shortened), unit: "")
+                default: relevant = sleep.filter { $0.kind != "sleepAwake" }
+                }
+                let minutes = relevant.reduce(0) { $0 + $1.value } / 60
+                let value = metric.id == "sleep.history" ? "\(Set(sleep.map { Calendar.current.startOfDay(for: $0.startDate) }).count) nights" : "\(Int(minutes.rounded()))"
+                return .init(value: value, source: sourceLabel(sleep), timestamp: (sleep.max(by: { $0.endDate < $1.endDate })?.endDate ?? Date()).formatted(date: .abbreviated, time: .shortened), available: true)
+            }
+        }
+        if metric.id == "activity.steps" || metric.id == "activity.distance" || metric.id.hasPrefix("activity.") {
+            if !records.isEmpty {
+                let value: String
+                switch metric.id {
+                case "activity.steps": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
+                case "activity.distance": value = String(format: "%.2f", records.reduce(0) { $0 + $1.value })
+                case "activity.calories", "activity.activeCalories": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
+                case "activity.totalCalories": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
+                case "activity.minutes": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
+                case "activity.floors": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
+                default: value = "\(Int(records.last!.value.rounded()))"
+                }
+                return .init(value: value, source: sourceLabel(records), timestamp: records.last!.endDate.formatted(date: .abbreviated, time: .shortened), available: true)
+            }
+        }
+        if metric.id.hasPrefix("workout."), !records.isEmpty {
+            let matching: [HealthReading]
+            switch metric.id {
+            case "workout.walk": matching = records.filter { $0.detail == "Walking" }
+            case "workout.run": matching = records.filter { $0.detail == "Running" }
+            case "workout.cycle": matching = records.filter { $0.detail == "Cycling" }
+            case "workout.swim": matching = records.filter { $0.detail == "Swimming" }
+            default: matching = records
+            }
+            if let latest = matching.last {
+                let value = metric.id == "workout.duration" ? "\(Int((latest.value / 60).rounded()))" : (latest.detail ?? "Workout")
+                return readingPresentation(latest, value: metric.id == "workout.other" ? "\(matching.count) workouts" : value, unit: "")
+            }
+        }
+        if ["hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends"].contains(metric.id), !bandSamples.isEmpty {
+            let values = bandSamples.map(\.bpm)
+            let value = metric.id == "hr.minimum" ? "\(values.min()!)" : metric.id == "hr.maximum" ? "\(values.max()!)" : metric.id == "hr.average" ? "\(Int((Double(values.reduce(0, +)) / Double(values.count)).rounded()))" : "\(values.count) readings"
+            return .init(value: value, source: "Galaxy Fit3 Bluetooth readings recorded by Fit3 Buddy", timestamp: band.heartRateLastUpdated?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable", available: true)
+        }
+        return .init(value: "Data unavailable", source: "No verified Apple Health or Fit3 reading found",
+                     timestamp: healthData.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Not synced", available: false)
+    }
+
+    private func readingPresentation(_ reading: HealthReading, value: String, unit: String) -> MetricPresentation {
+        .init(value: value + (unit.isEmpty ? "" : " \(unit)"), source: reading.sourceName,
+              timestamp: reading.endDate.formatted(date: .abbreviated, time: .shortened), available: true)
+    }
+
+    private func sourceLabel(_ values: [HealthReading]) -> String {
+        let sources = Set(values.map(\.sourceName)).sorted()
+        return sources.count == 1 ? sources[0] : "Apple Health combined (\(sources.count) sources)"
     }
 }
 
@@ -275,8 +407,10 @@ private struct MetricPresentation {
 private struct HealthMetricDetailView: View {
     let metric: HealthMetric
     let samples: [BandHeartRateSample]
+    let healthReadings: [HealthReading]
     let latest: Int?
     let lastUpdated: Date?
+    let healthLastSync: Date?
 
     private var isHeartMetric: Bool { metric.id.hasPrefix("hr.") }
     private var relevantSamples: [BandHeartRateSample] {
@@ -301,17 +435,31 @@ private struct HealthMetricDetailView: View {
                     Text("Only readings received by Fit3 Buddy are plotted. Gaps are left empty.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                } else if !healthReadings.isEmpty {
+                    Chart(healthReadings) { reading in
+                        LineMark(x: .value("Time", reading.startDate), y: .value(metric.unit.isEmpty ? "Reading" : metric.unit, reading.value))
+                            .interpolationMethod(.linear)
+                            .foregroundStyle(Color.teal)
+                        PointMark(x: .value("Time", reading.startDate), y: .value(metric.unit.isEmpty ? "Reading" : metric.unit, reading.value))
+                            .foregroundStyle(Color.teal.opacity(0.65))
+                    }
+                    .frame(height: 220)
+                    .padding(14)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                    Text("Each point is an Apple Health record. Source names and timestamps are shown below; records are not filled or interpolated.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 } else {
                     Label("Data unavailable", systemImage: "waveform.path.ecg")
                         .font(.headline)
-                    Text("No verified readings for this metric are available from the current Fit3 Buddy integration.")
+                    Text("No verified reading for this metric is available from Fit3 Bluetooth or Apple Health.")
                         .foregroundStyle(.secondary)
                 }
                 Divider()
                 infoRow("Metric", metric.name)
                 infoRow("Unit", metric.unit.isEmpty ? "Not applicable" : metric.unit)
-                infoRow("Source", isHeartMetric ? "Galaxy Fit3 Bluetooth readings received by Fit3 Buddy" : "No verified source available")
-                infoRow("Latest sync", lastUpdated?.formatted(date: .complete, time: .standard) ?? "No reading received")
+                infoRow("Source", !healthReadings.isEmpty ? sourceLabel(healthReadings) : (isHeartMetric ? "Galaxy Fit3 Bluetooth readings received by Fit3 Buddy" : "No verified source available"))
+                infoRow("Latest sync", healthLastSync?.formatted(date: .complete, time: .standard) ?? lastUpdated?.formatted(date: .complete, time: .standard) ?? "No reading received")
                 if isHeartMetric, let latest, let lastUpdated, Date().timeIntervalSince(lastUpdated) <= 120 {
                     infoRow("Latest available", "\(latest) BPM")
                 }
@@ -319,6 +467,11 @@ private struct HealthMetricDetailView: View {
             .padding(20)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    private func sourceLabel(_ values: [HealthReading]) -> String {
+        let sources = Set(values.map(\\.sourceName)).sorted()
+        return sources.count == 1 ? sources[0] : "Apple Health combined (\\(sources.count) sources)"
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {

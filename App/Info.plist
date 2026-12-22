@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Fit3 Buddy connects to your Galaxy Fit3 band to show notifications and sync data.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Fit3 Buddy reads health measurements synced by Fit3 Bridge so it can show their values, history, source, and timestamp. Fit3 Buddy does not write to Apple Health.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>

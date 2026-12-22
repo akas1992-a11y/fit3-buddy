@@ -18,7 +18,7 @@ struct ContentView: View {
                     NavigationLink("Protocol log") { LogView() }
                 }
             }
-            .navigationTitle("Fit3 Bridge")
+            .navigationTitle("Fit3 Buddy")
             .sheet(isPresented: $showingScanner) { ScannerView() }
         }
     }

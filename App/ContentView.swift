@@ -389,6 +389,22 @@ struct WatchFacesView: View {
                 Text("Only faces already on the band can be selected. Installing new faces is not available from iPhone.")
                     .font(.callout)
             }
+            Section("Free face gallery") {
+                Link(destination: URL(string: "https://haha5039.github.io/fit/")!) {
+                    Label("Browse Fit3 face previews", systemImage: "sparkles")
+                        .font(.body.weight(.semibold))
+                        .padding(.vertical, 6)
+                }
+                Link(destination: URL(string: "https://github.com/haha5039/fit")!) {
+                    Label("View gallery on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                        .font(.body.weight(.semibold))
+                        .padding(.vertical, 6)
+                }
+                Text("These are previews. Fit3 Buddy on iPhone can switch between faces already on your band, but it cannot install new face files.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !band.lastResult.isEmpty {
                 Text(band.lastResult).font(.callout).foregroundStyle(.secondary)
             }

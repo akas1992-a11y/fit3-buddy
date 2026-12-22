@@ -8,6 +8,16 @@ Fit3 Buddy is based on [Fit3Bridge](https://github.com/GokulArumugam/Fit3Bridge)
 
 The native SwiftUI app is in `App/`; reusable Fit3 protocol code is in `Fit3Kit/`. The app uses CoreBluetooth and supports first-time band setup, notifications, call alerts, time sync, and reconnect behavior inherited from Fit3Bridge. The GitHub Actions workflow in `.github/workflows/build.yml` builds an unsigned iOS IPA.
 
+## Health dashboards and data sources
+
+Fit3 Buddy has six health sections: Heart Health, Blood Oxygen & Stress, Sleep Analysis, Fitness & Activity, Movement & Sensors, and Overall Health. The dashboards do not create simulated readings or a composite medical score.
+
+Tap **Connect Apple Health** inside a dashboard and allow read access to the types you want to share. Fit3 Buddy requests read-only access. It reads up to one year of HealthKit records when available and refreshes on request and when the app returns to the foreground. Each available metric shows its measurement time and source. If no matching record is readable, the dashboard says **Data unavailable**; Apple does not let an app distinguish a denied read permission from an empty result.
+
+The app supports current Fit3 Bluetooth heart rate plus HealthKit records for heart rate, resting heart rate, blood oxygen, steps, walking/running distance, active and basal energy, exercise minutes, floors climbed, sleep stages, and workouts. Workout pace and speed are calculated only when HealthKit provides matching duration and distance for the same workout. Overnight heart rate and oxygen are shown only when samples overlap a sleep session from the same Health source. The app prefers a source whose name identifies Fit3 when one is present; otherwise it selects one source for a metric to reduce duplicate totals and labels that source.
+
+Stress readings, sleep score, snoring, high/low heart-rate alert events, raw accelerometer/gyroscope/barometer streams, fall events, automatic-workout detection status, and GPS routes are unavailable unless a verified source is added later. The app does not claim Samsung Health Data SDK or Health Connect access on iPhone; those are Android integrations.
+
 ## Bluefy connection page
 
 Open the [Fit3 Buddy web page](https://akas1992-a11y.github.io/fit3-buddy/web/) in Bluefy on the iPhone. It uses the upstream tested BLE protocol implementation from `web/fit3.js`. The browser page needs to remain open during use.

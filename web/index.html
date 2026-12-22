@@ -14,6 +14,8 @@
   button.face.current { background: #34c759; color: #fff; }
   input { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; margin: 4px 0; border: 1px solid #ccc; border-radius: 8px; }
   #status { font-weight: 600; }
+  a.gallery-link { display: block; text-align: center; text-decoration: none; font: inherit; font-weight: 600; padding: 12px; margin: 6px 0; border-radius: 10px; background: #007aff; color: #fff; }
+  a.gallery-link.secondary-link { background: #e5e5ea; color: #111; }
   #log { font: 11px ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; max-height: 45vh; overflow: auto; }
   .muted { color: #666; font-size: 13px; }
 </style>
@@ -52,6 +54,12 @@
   <p class="muted">Switch between faces already on the band. (Installing new faces is not possible from iPhone.)</p>
   <button id="faces" disabled>Load watch faces</button>
   <div id="faceList"></div>
+</div>
+<div class="card">
+  <b>Browse free Fit3 face previews</b>
+  <p class="muted">See community watch-face designs in the GitHub gallery. Fit3 Buddy on iPhone can switch between faces already on your band, but it cannot install new face files.</p>
+  <a class="gallery-link" href="https://haha5039.github.io/fit/">Open the Galaxy Fit face gallery</a>
+  <a class="gallery-link secondary-link" href="https://github.com/haha5039/fit">View the gallery on GitHub</a>
 </div>
 <div class="card">
   <button id="copy">Copy log</button>

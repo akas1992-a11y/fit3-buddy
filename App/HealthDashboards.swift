@@ -438,6 +438,16 @@ struct HealthDashboardDetailView: View {
                 return readingPresentation(latest, value: value, unit: "")
             }
         }
+        if metric.id == "hr.workout" || metric.id == "workout.hr" {
+            if !records.isEmpty {
+                let average = records.reduce(0) { $0 + $1.value } / Double(records.count)
+                return readingPresentation(records.last!, value: "\(Int(average.rounded()))", unit: "")
+            }
+        }
+        if metric.id == "workout.distance", !records.isEmpty {
+            let kilometers = records.reduce(0) { $0 + $1.value }
+            return readingPresentation(records.last!, value: String(format: "%.2f", kilometers), unit: "")
+        }
         if metric.id == "activity.totalCalories" {
             let active = healthData.records("activeEnergyBurned", since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
             let basal = healthData.records("basalEnergyBurned", since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)

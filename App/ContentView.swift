@@ -165,7 +165,7 @@ struct ContentView: View {
             Text("Health dashboards")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
-            Text("Shows only readings received from the band. Missing metrics stay unavailable.")
+            Text("Shows verified Fit3 readings and Apple Health records. Each available reading shows its source; missing metrics stay unavailable.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             ForEach(HealthDashboard.allCases) { dashboard in

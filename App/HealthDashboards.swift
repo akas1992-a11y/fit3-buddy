@@ -492,8 +492,8 @@ private struct HealthMetricDetailView: View {
     }
 
     private func sourceLabel(_ values: [HealthReading]) -> String {
-        let sources = Set(values.map(\\.sourceName)).sorted()
-        return sources.count == 1 ? sources[0] : "Apple Health combined (\\(sources.count) sources)"
+        let sources = Set(values.map(\.sourceName)).sorted()
+        return sources.count == 1 ? sources[0] : "Apple Health combined (\(sources.count) sources)"
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {

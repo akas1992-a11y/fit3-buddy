@@ -156,16 +156,21 @@ final class HealthDataStore: ObservableObject {
         }
 
         group.notify(queue: .main) { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                self.readings = collected.sorted { $0.startDate < $1.startDate }
-                self.lastSync = Date()
-                self.isLoading = false
-                let sources = Set(self.readings.map(\.sourceName)).sorted()
-                if self.readings.isEmpty {
-                    self.status = "No readable Apple Health records were found. Check Fit3 Bridge syncing and Health access."
-                } else {
-                    self.status = "Found \(self.readings.count) records from: \(sources.joined(separator: ", "))."
+            guard let self else { return }
+            let sortedReadings = collected.sorted { $0.startDate < $1.startDate }
+            self.loadRoutes(since: start) { [weak self] routes in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.readings = sortedReadings
+                    self.routes = routes
+                    self.lastSync = Date()
+                    self.isLoading = false
+                    let sources = Set(self.readings.map(\.sourceName)).sorted()
+                    if self.readings.isEmpty {
+                        self.status = "No readable Apple Health records were found. Check Fit3 Bridge syncing and Health access."
+                    } else {
+                        self.status = "Found \(self.readings.count) records from: \(sources.joined(separator: ", "))."
+                    }
                 }
             }
         }

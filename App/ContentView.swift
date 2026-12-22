@@ -15,6 +15,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     welcome
                     healthDashboardCards
+                    addWatchFacesCard
                     connectionCard
                     quickActions
                     callsCard
@@ -42,6 +43,36 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.top, 6)
+    }
+
+    private var addWatchFacesCard: some View {
+        NavigationLink {
+            WatchFacesView()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color(red: 0.10, green: 0.42, blue: 0.34))
+                    .frame(width: 48, height: 48)
+                    .background(Color(red: 0.10, green: 0.42, blue: 0.34).opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Add watch faces")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text("Browse free face designs")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens free Galaxy Fit3 face previews and face controls.")
     }
 
     private var connectionCard: some View {
@@ -105,7 +136,7 @@ struct ContentView: View {
                                     icon: "bell.badge.fill", disabled: !band.isReady) {
                     band.sendTestNotification()
                 }
-                DashboardLinkTile(title: "Watch faces", detail: "Choose one on your band",
+                DashboardLinkTile(title: "Installed faces", detail: "Choose one on your band",
                                    icon: "watchface.applewatch.case", disabled: !band.isReady) {
                     WatchFacesView()
                 }

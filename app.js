@@ -1,78 +1,11 @@
-const button = document.querySelector('#connect');
-const statusText = document.querySelector('#status');
-const detail = document.querySelector('#detail');
-const dot = document.querySelector('#dot');
-const error = document.querySelector('#error');
-const results = document.querySelector('#results');
-const servicesList = document.querySelector('#services');
-let device;
-
-button.addEventListener('click', async () => {
-  error.textContent = '';
-  if (!navigator.bluetooth) {
-    error.textContent = 'Bluetooth access is unavailable here. Open this page in Bluefy on your iPhone.';
-    return;
-  }
-  button.disabled = true;
-  button.textContent = 'Looking nearby…';
-  statusText.textContent = 'Choose your band';
-  detail.textContent = 'Select Galaxy Fit3 in the Bluetooth list.';
-  try {
-    device = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: 'Galaxy Fit3' }, { namePrefix: 'SM-R390' }],
-      optionalServices: ['heart_rate', '00001a1a-0000-1000-8000-00805f9b34fb']
-    });
-    statusText.textContent = 'Connecting…';
-    detail.textContent = 'Accept any pairing prompt on your iPhone.';
-    device.addEventListener('gattserverdisconnected', disconnected);
-    const server = await device.gatt.connect();
-    dot.style.background = '#188253';
-    statusText.textContent = 'Connected to your Fit3';
-    detail.textContent = 'Checking what the band makes available…';
-    const services = await server.getPrimaryServices();
-    servicesList.replaceChildren();
-    for (const service of services) {
-      const item = document.createElement('li');
-      item.textContent = service.uuid;
-      servicesList.append(item);
-    }
-    results.hidden = false;
-    detail.textContent = services.length ? `${services.length} Bluetooth service${services.length === 1 ? '' : 's'} found. This confirms a link; health data still needs protocol support.` : 'Connected, but no readable services were listed.';
-    const heartService = services.find(s => s.uuid === '0000180d-0000-1000-8000-00805f9b34fb');
-    const hrHint = document.querySelector('#hr-hint');
-    if (heartService) {
-      try {
-        const measurement = await heartService.getCharacteristic('heart_rate_measurement');
-        await measurement.startNotifications();
-        measurement.addEventListener('characteristicvaluechanged', event => {
-          const data = event.target.value;
-          const flags = data.getUint8(0);
-          const bpm = flags & 1 ? data.getUint16(1, true) : data.getUint8(1);
-          document.querySelector('#bpm').textContent = bpm;
-          document.querySelector('#heart-rate').hidden = false;
-        });
-        hrHint.textContent = 'Waiting for the Fit3 to send a heart-rate reading… Keep the band snug on your wrist.';
-      } catch (e) {
-        hrHint.textContent = 'The Fit3 advertises heart-rate support, but it did not allow a live reading in this connection.';
-      }
-    } else {
-      hrHint.textContent = 'No standard heart-rate service was reported in this connection.';
-    }
-    document.querySelector('#disconnect').hidden = false;
-    button.textContent = 'Connected';
-  } catch (e) {
-    statusText.textContent = 'Not connected yet';
-    detail.textContent = 'Keep the band nearby and awake, then try again.';
-    error.textContent = e.name === 'NotFoundError' ? 'No matching band selected. Wake the Fit3 and try again.' : (e.message || 'Bluetooth connection did not complete.');
-    button.textContent = 'Try again';
-    dot.style.background = '#c6cec9';
-  } finally { button.disabled = false; }
-});
-function disconnected() {
-  statusText.textContent = 'Band disconnected';
-  detail.textContent = 'Keep the Fit3 nearby and try again.';
-  dot.style.background = '#c6cec9';
-  button.textContent = 'Find my Fit3';
-  document.querySelector('#disconnect').hidden = true;
-}
-document.querySelector('#disconnect').addEventListener('click', () => device?.gatt?.disconnect());
+const button=document.querySelector('#connect'),statusText=document.querySelector('#status'),detail=document.querySelector('#detail'),dot=document.querySelector('#dot'),error=document.querySelector('#error'),results=document.querySelector('#results'),servicesList=document.querySelector('#services');let device,server,notifyChar,writeChar,seq=0x40,sessionReady=false,packetQueue=[];
+const SAP='00001a1a-0000-1000-8000-00805f9b34fb',NOTIFY='797ae4e9-2e58-4fe8-b48d-b5c79599fb9b',WRITE='63e30bad-4206-4596-839f-e47cbf7a4b5d';
+function crc16(data){let crc=0;for(const b of data){crc^=b;for(let i=0;i<8;i++)crc=(crc&1)?((crc>>>1)^0xa001):(crc>>>1)}return crc&65535}
+function framed(payload,service=1){const body=Uint8Array.from([0,seq++,service,service,...payload]);const c=crc16(body),frame=new Uint8Array(body.length+4);frame[0]=body.length;frame[1]=body.length;frame.set(body,2);frame[frame.length-2]=c>>8;frame[frame.length-1]=c&255;return frame}
+async function send(payload,service=1){if(!writeChar)throw Error('Band write channel is not ready');await writeChar.writeValue(framed(payload,service))}
+function onBand(event){const d=new Uint8Array(event.target.value.buffer,event.target.value.byteOffset,event.target.value.byteLength);if(!sessionReady&&d.length>=105&&d[0]===104&&d[1]===0x14){const reply=new Uint8Array(d);reply[1]=0x15;writeChar.writeValue(reply).then(()=>{sessionReady=true;statusText.textContent='Setting up your Fit3';detail.textContent='Syncing time and completing first-time setup…';runSetup()}).catch(showErr);return}if(d.length>5)packetQueue.push(d)}
+async function runSetup(){try{await send([0x04,0x02,0,0,0,5,0,14]);await pause(400);await send([0x01,0,0]);await pause(400);const now=Math.floor(Date.now()/1000).toString(),locale=13,offset=-new Date().getTimezoneOffset();const off=Math.abs(offset),neg=offset<0?1:0;await send([0x83,1,locale&255,locale>>8,2,0,3,now.length,...new TextEncoder().encode(now),4,neg,off&255,(off>>8)&255,5,1]);await pause(400);await send([0x84,1,1]);await pause(800);statusText.textContent='Fit3 setup messages sent';detail.textContent='Checking for a reply from the band…';document.querySelector('#hr-hint').textContent='The band may need a moment to finish setup. If it remains on Welcome, note the message shown on the band.';await tryHeartRate()}catch(e){showErr(e)}}
+const pause=ms=>new Promise(r=>setTimeout(r,ms));function showErr(e){error.textContent=e?.message||'Setup could not finish. Please reconnect and try again.';statusText.textContent='Setup needs another try'}
+async function tryHeartRate(){const s=await server.getPrimaryService('heart_rate'),m=await s.getCharacteristic('heart_rate_measurement');await m.startNotifications();m.addEventListener('characteristicvaluechanged',e=>{const v=e.target.value,bpm=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);document.querySelector('#bpm').textContent=bpm;document.querySelector('#heart-rate').hidden=false;statusText.textContent='Connected to your Fit3';detail.textContent='Heart-rate reading received.'});document.querySelector('#hr-hint').textContent='Waiting for a live heart-rate reading. Wear the band snugly.'}
+button.addEventListener('click',async()=>{error.textContent='';if(!navigator.bluetooth){error.textContent='Open this page in Bluefy on your iPhone.';return}button.disabled=true;button.textContent='Looking nearby…';try{device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'Galaxy Fit3'},{namePrefix:'SM-R390'}],optionalServices:['heart_rate',SAP]});statusText.textContent='Connecting…';device.addEventListener('gattserverdisconnected',disconnected);server=await device.gatt.connect();dot.style.background='#188253';const service=await server.getPrimaryService(SAP);notifyChar=await service.getCharacteristic(NOTIFY);writeChar=await service.getCharacteristic(WRITE);await notifyChar.startNotifications();notifyChar.addEventListener('characteristicvaluechanged',onBand);statusText.textContent='Starting Fit3 setup';detail.textContent='Waiting for the band handshake…';button.textContent='Setting up…';document.querySelector('#disconnect').hidden=false;const services=await server.getPrimaryServices();servicesList.replaceChildren();for(const s of services){const li=document.createElement('li');li.textContent=s.uuid;servicesList.append(li)}results.hidden=false}catch(e){showErr(e);detail.textContent='Keep the band nearby on its welcome screen, then try again.';button.textContent='Try again';dot.style.background='#c6cec9'}finally{button.disabled=false}});
+function disconnected(){sessionReady=false;statusText.textContent='Band disconnected';detail.textContent='Keep the Fit3 nearby and try again.';dot.style.background='#c6cec9';button.textContent='Find my Fit3';document.querySelector('#disconnect').hidden=true}document.querySelector('#disconnect').addEventListener('click',()=>device?.gatt?.disconnect());

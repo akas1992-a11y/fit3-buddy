@@ -322,7 +322,9 @@ struct HealthDashboardDetailView: View {
     }
 
     private func healthRecords(for metric: HealthMetric) -> [HealthReading] {
-        let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast
+        let cutoff = metric.id == "activity.progress"
+            ? Calendar.current.startOfDay(for: Date())
+            : (Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
         if metric.id == "workout.pace" || metric.id == "workout.speed" {
             return workoutDerivedRecords(metricID: metric.id, since: cutoff)
         }
@@ -421,7 +423,7 @@ struct HealthDashboardDetailView: View {
                     }
                     let seconds = starts.map { (Calendar.current.component(.hour, from: $0) * 3600 + Calendar.current.component(.minute, from: $0) * 60 + Calendar.current.component(.second, from: $0) - 12 * 3600 + 24 * 3600) % (24 * 3600) }.sorted()
                     let median = seconds[seconds.count / 2]
-                    let deviation = seconds.map { abs($0 - median) }.reduce(0, +) / Double(seconds.count) / 60
+                    let deviation = seconds.map { Double(abs($0 - median)) }.reduce(0, +) / Double(seconds.count) / 60
                     return .init(value: "Bedtime varied by about \(Int(deviation.rounded())) min across \(starts.count) nights",
                                  source: sourceLabel(sleep), timestamp: sleep.max(by: { $0.endDate < $1.endDate })?.endDate.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable", available: true)
                 case "sleep.start":

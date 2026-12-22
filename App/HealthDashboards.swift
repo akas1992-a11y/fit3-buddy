@@ -246,12 +246,15 @@ struct HealthDashboardDetailView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(presentation.value).font(.title2.bold()).foregroundStyle(presentation.available ? Color.primary : Color.secondary)
-                if !metric.unit.isEmpty && presentation.available { Text(metric.unit).font(.subheadline).foregroundStyle(.secondary) }
+                if !metric.unit.isEmpty && presentation.available && !presentation.value.contains(metric.unit) { Text(metric.unit).font(.subheadline).foregroundStyle(.secondary) }
             }
             Text("Source: \(presentation.source)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("Last sync: \(presentation.timestamp)")
+            Text("Measurement time: \(presentation.timestamp)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("Last sync: \((healthData.lastSync ?? band.heartRateLastUpdated)?.formatted(date: .abbreviated, time: .shortened) ?? "Not synced")")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -574,7 +577,8 @@ private struct HealthMetricDetailView: View {
                 infoRow("Metric", metric.name)
                 infoRow("Unit", metric.unit.isEmpty ? "Not applicable" : metric.unit)
                 infoRow("Source", !healthReadings.isEmpty ? sourceLabel(healthReadings) : (isHeartMetric ? "Galaxy Fit3 Bluetooth readings received by Fit3 Buddy" : "No verified source available"))
-                infoRow("Latest sync", healthLastSync?.formatted(date: .complete, time: .standard) ?? lastUpdated?.formatted(date: .complete, time: .standard) ?? "No reading received")
+                infoRow("Measurement time", (healthReadings.last?.endDate ?? lastUpdated)?.formatted(date: .complete, time: .standard) ?? "No reading received")
+                infoRow("Last sync", healthLastSync?.formatted(date: .complete, time: .standard) ?? lastUpdated?.formatted(date: .complete, time: .standard) ?? "No sync yet")
                 if isHeartMetric, let latest, let lastUpdated, Date().timeIntervalSince(lastUpdated) <= 120 {
                     infoRow("Latest available", "\(latest) BPM")
                 }

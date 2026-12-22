@@ -184,7 +184,7 @@ final class HealthDataStore: ObservableObject {
             case HKCategoryValueSleepAnalysis.asleepDeep.rawValue: kind = "sleepDeep"
             case HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue: kind = "sleepUnspecified"
             case HKCategoryValueSleepAnalysis.inBed.rawValue: kind = "sleepInBed"
-            default: return nil
+            default: return []
             }
             return [HealthReading(kind: kind, value: sample.endDate.timeIntervalSince(sample.startDate),
                                   startDate: sample.startDate, endDate: sample.endDate,

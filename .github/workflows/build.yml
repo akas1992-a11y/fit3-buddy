@@ -3,6 +3,10 @@
 # The IPA is signed on the phone by SideStore (free Apple ID).
 name: Build iOS app
 
+concurrency:
+  group: fit3-buddy-latest-ipa
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]

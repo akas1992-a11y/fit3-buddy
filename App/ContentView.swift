@@ -7,94 +7,287 @@ struct ContentView: View {
     @State private var missedCalls = CallMonitor.shared.notifyMissed
     @State private var keepAlive = KeepAlive.shared.enabled
 
+    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
     var body: some View {
         NavigationStack {
-            List {
-                statusSection
-                if band.hasSavedBand { actionsSection }
-                alertsSection
-                Section("Help & debugging") {
-                    NavigationLink("Set up SMS forwarding (Shortcuts)") { ShortcutsHelpView() }
-                    NavigationLink("Protocol log") { LogView() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    welcome
+                    connectionCard
+                    quickActions
+                    callsCard
+                    helpCard
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
             }
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Fit3 Buddy")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showingScanner) { ScannerView() }
         }
+        .tint(Color(red: 0.10, green: 0.42, blue: 0.34))
     }
 
-    private var statusSection: some View {
-        Section {
-            HStack(spacing: 14) {
-                Image(systemName: "applewatch.side.right")
-                    .font(.system(size: 36))
-                    .foregroundStyle(band.isReady ? .green : .secondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(band.bandName ?? "No band").font(.headline)
-                    Text(band.phase.rawValue).font(.subheadline).foregroundStyle(.secondary)
-                    if let v = band.softwareVersion {
-                        Text("Firmware \(v)").font(.caption).foregroundStyle(.secondary)
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Your band, made simple")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("Connect once, then check in here.")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 6)
+    }
+
+    private var connectionCard: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: band.isReady ? "checkmark.circle.fill" : "applewatch.side.right")
+                    .font(.system(size: 40, weight: .medium))
+                    .foregroundStyle(band.isReady ? Color.green : Color(red: 0.10, green: 0.42, blue: 0.34))
+                    .frame(width: 54, height: 54)
+                    .background(band.isReady ? Color.green.opacity(0.12) : Color(red: 0.10, green: 0.42, blue: 0.34).opacity(0.10), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(band.isReady ? (band.bandName ?? "Fit3 connected") : "Your Galaxy Fit3")
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(band.isReady ? "Connected and ready" : band.phase.rawValue)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(band.isReady ? Color.green : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let battery = band.battery {
+                        Label("Battery \(battery.percent)%\(battery.charging ? " · charging" : "")",
+                              systemImage: battery.charging ? "battery.100percent.bolt" : batterySymbol(battery.percent))
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 2)
                     }
                 }
-                Spacer()
-                if let b = band.battery {
-                    Label("\(b.percent)%", systemImage: b.charging ? "battery.100.bolt" : batteryIcon(b.percent))
-                        .font(.subheadline.monospacedDigit())
+                Spacer(minLength: 0)
+            }
+
+            if !band.lastResult.isEmpty {
+                Text(band.lastResult)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                showingScanner = true
+            } label: {
+                Label(band.hasSavedBand ? "Manage my band" : "Connect my Fit3",
+                      systemImage: band.hasSavedBand ? "slider.horizontal.3" : "antenna.radiowaves.left.and.right")
+                    .font(.title3.bold())
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Opens the nearby band list and connection setup.")
+        }
+        .padding(20)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+    }
+
+    private var quickActions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Quick actions")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: columns, spacing: 12) {
+                DashboardActionTile(title: "Send a test alert", detail: "Check the band connection",
+                                    icon: "bell.badge.fill", disabled: !band.isReady) {
+                    band.sendTestNotification()
+                }
+                DashboardLinkTile(title: "Watch faces", detail: "Choose one on your band",
+                                   icon: "watchface.applewatch.case", disabled: !band.isReady) {
+                    WatchFacesView()
+                }
+                DashboardActionTile(title: "Sync time", detail: "Set the band clock",
+                                    icon: "clock.arrow.circlepath", disabled: !band.isReady) {
+                    band.syncTime()
+                }
+                DashboardActionTile(title: "Check battery", detail: "Refresh battery level",
+                                    icon: "battery.100percent", disabled: !band.isReady) {
+                    band.requestBattery()
+                }
+                DashboardActionTile(title: "Test call alert", detail: "Ring the band for 10 seconds",
+                                    icon: "phone.arrow.up.right.fill", disabled: !band.isReady) {
+                    band.sendTestCall()
+                }
+                DashboardActionTile(title: "Reconnect", detail: "Try the saved band again",
+                                    icon: "arrow.clockwise", disabled: !band.hasSavedBand) {
+                    band.reconnect()
                 }
             }
-            .padding(.vertical, 4)
-            if !band.lastResult.isEmpty {
-                Text(band.lastResult).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var callsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Phone call alerts")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 4)
+            Toggle(isOn: $callsEnabled) {
+                Label("Incoming calls", systemImage: "phone.fill")
+                    .font(.body.weight(.semibold))
             }
-            Button(band.hasSavedBand ? "Choose a different band" : "Find my Galaxy Fit3") {
-                showingScanner = true
+            .font(.body)
+            .onChange(of: callsEnabled) { _, value in CallMonitor.shared.enabled = value }
+            .padding(.vertical, 5)
+
+            Toggle(isOn: $missedCalls) {
+                Label("Missed calls", systemImage: "phone.badge.xmark")
+                    .font(.body.weight(.semibold))
+            }
+            .onChange(of: missedCalls) { _, value in CallMonitor.shared.notifyMissed = value }
+            .disabled(!callsEnabled)
+            .padding(.vertical, 5)
+
+            Toggle(isOn: $keepAlive) {
+                Label("Keep alerts active", systemImage: "moon.zzz.fill")
+                    .font(.body.weight(.semibold))
+            }
+            .onChange(of: keepAlive) { _, value in KeepAlive.shared.enabled = value }
+            .padding(.vertical, 5)
+
+            Text("For more reliable call alerts, keep this setting on. It may use a little extra battery.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 3)
+        }
+        .padding(20)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var helpCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Need a hand?")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            NavigationLink {
+                ShortcutsHelpView()
+            } label: {
+                Label("Set up message alerts", systemImage: "message.badge.filled.fill")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .padding(.vertical, 7)
+            NavigationLink {
+                LogView()
+            } label: {
+                Label("Connection details", systemImage: "list.bullet.rectangle")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .padding(.vertical, 7)
+            if band.hasSavedBand {
+                Button(role: .destructive) {
+                    band.forgetBand()
+                } label: {
+                    Label("Remove saved band", systemImage: "trash")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .padding(.top, 4)
             }
         }
+        .padding(20)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private var actionsSection: some View {
-        Section("Band") {
-            Button("Send test notification") { band.sendTestNotification() }
-                .disabled(!band.isReady)
-            Button("Test call alert (rings 10 s)") { band.sendTestCall() }
-                .disabled(!band.isReady)
-            NavigationLink("Watch faces") { WatchFacesView() }
-                .disabled(!band.isReady)
-            Button("Sync time") { band.syncTime() }
-                .disabled(!band.isReady)
-            Button("Refresh battery") { band.requestBattery() }
-                .disabled(!band.isReady)
-            Button("Reconnect") { band.reconnect() }
-            Button("Forget band", role: .destructive) { band.forgetBand() }
+    private func batterySymbol(_ percent: Int) -> String {
+        switch percent {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
         }
     }
+}
 
-    private var alertsSection: some View {
-        Section {
-            Toggle("Incoming call alerts", isOn: $callsEnabled)
-                .onChange(of: callsEnabled) { _, v in CallMonitor.shared.enabled = v }
-            Toggle("Missed call alerts", isOn: $missedCalls)
-                .onChange(of: missedCalls) { _, v in CallMonitor.shared.notifyMissed = v }
-                .disabled(!callsEnabled)
-            Toggle("Keep running in background", isOn: $keepAlive)
-                .onChange(of: keepAlive) { _, v in KeepAlive.shared.enabled = v }
-        } header: {
-            Text("Calls")
-        } footer: {
-            Text("iOS pauses apps in the background, so call alerts only work reliably with "
-                 + "\"Keep running in background\" on. It plays inaudible silence and uses a little extra battery. "
-                 + "iOS does not let apps see the caller's name.")
+private struct DashboardActionTile: View {
+    let title: String
+    let detail: String
+    let icon: String
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            tile
         }
+        .buttonStyle(.plain)
+        .disabled(disabled)
     }
 
-    private func batteryIcon(_ p: Int) -> String {
-        switch p {
-        case ..<13: return "battery.0"
-        case ..<38: return "battery.25"
-        case ..<63: return "battery.50"
-        case ..<88: return "battery.75"
-        default: return "battery.100"
+    private var tile: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Image(systemName: icon)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(disabled ? Color.secondary : Color(red: 0.10, green: 0.42, blue: 0.34))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.body.weight(.bold))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct DashboardLinkTile<Destination: View>: View {
+    let title: String
+    let detail: String
+    let icon: String
+    var disabled = false
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink(destination: destination()) {
+            VStack(alignment: .leading, spacing: 9) {
+                Image(systemName: icon)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(disabled ? Color.secondary : Color(red: 0.10, green: 0.42, blue: 0.34))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
     }
 }
 
@@ -107,46 +300,64 @@ struct ScannerView: View {
             List {
                 Section {
                     if band.discovered.isEmpty {
-                        HStack {
+                        HStack(spacing: 12) {
                             ProgressView()
-                            Text("Looking for your band…").foregroundStyle(.secondary)
+                            Text("Looking for your band…")
+                                .font(.body.weight(.medium))
                         }
+                        .padding(.vertical, 12)
                     }
                     ForEach(band.discovered) { device in
                         Button {
                             band.choose(device)
                             dismiss()
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(device.name)
-                                    Text(device.alreadyConnected ? "Connected to iPhone" : "Signal \(device.rssi) dBm")
-                                        .font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 14) {
+                                Image(systemName: "applewatch.side.right")
+                                    .font(.title2)
+                                    .foregroundStyle(Color(red: 0.10, green: 0.42, blue: 0.34))
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(device.name).font(.title3.weight(.semibold))
+                                    Text(device.alreadyConnected ? "Already connected to iPhone" : "Nearby · signal \(device.rssi) dBm")
+                                        .font(.callout).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
                             }
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
+                } header: {
+                    Text("Choose your Fit3")
                 } footer: {
-                    Text("Before connecting: in iPhone Settings → Bluetooth, tap ⓘ next to the band and "
-                         + "choose \"Forget This Device\". Then reset the band (on the band: Settings → General → Reset) "
-                         + "so it shows the pairing screen. If iOS asks to pair, accept.")
+                    Text("Keep the band close and awake. If it asks to pair, accept on your iPhone. If setup previously stopped partway through, reset the band first, then try again.")
+                        .font(.callout)
                 }
                 Section {
-                    Toggle("Show all Bluetooth devices", isOn: $band.showAllDevices)
+                    Toggle("Show other Bluetooth devices", isOn: $band.showAllDevices)
+                        .font(.body.weight(.medium))
                         .onChange(of: band.showAllDevices) { _, _ in band.startScan() }
+                } footer: {
+                    Text("Turn this on if your band does not appear in the list.")
+                        .font(.callout)
                 }
             }
-            .navigationTitle("Find band")
+            .font(.body)
+            .navigationTitle("Connect my Fit3")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Rescan") { band.startScan() } }
+                ToolbarItem(placement: .primaryAction) { Button("Search again") { band.startScan() } }
             }
             .onAppear { band.startScan() }
             .onDisappear { band.stopScan() }
         }
+        .tint(Color(red: 0.10, green: 0.42, blue: 0.34))
     }
 }
 
@@ -166,20 +377,23 @@ struct WatchFacesView: View {
                         HStack {
                             Image(systemName: face.current ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(face.current ? .green : .secondary)
-                            Text(face.label)
+                            Text(face.label).font(.body.weight(.medium))
                             Spacer()
-                            Text("style \(face.sampler)").font(.caption).foregroundStyle(.secondary)
+                            Text("style \(face.sampler)").font(.callout).foregroundStyle(.secondary)
                         }
+                        .padding(.vertical, 8)
                     }
                     .disabled(!face.selectable)
                 }
             } footer: {
-                Text("Only faces already on the band can be selected. Installing new faces needs a Bluetooth mode iOS apps can't use.")
+                Text("Only faces already on the band can be selected. Installing new faces is not available from iPhone.")
+                    .font(.callout)
             }
             if !band.lastResult.isEmpty {
-                Text(band.lastResult).font(.footnote).foregroundStyle(.secondary)
+                Text(band.lastResult).font(.callout).foregroundStyle(.secondary)
             }
         }
+        .font(.body)
         .navigationTitle("Watch faces")
         .refreshable { band.loadWatchFaces() }
         .onAppear { band.loadWatchFaces() }
@@ -191,13 +405,14 @@ struct LogView: View {
 
     var body: some View {
         List(log.lines.reversed()) { line in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(log.format(line)).font(.caption2).foregroundStyle(.secondary)
-                Text(line.text).font(.caption.monospaced()).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(log.format(line)).font(.callout).foregroundStyle(.secondary)
+                Text(line.text).font(.callout.monospaced()).textSelection(.enabled)
             }
+            .padding(.vertical, 4)
         }
         .listStyle(.plain)
-        .navigationTitle("Protocol log")
+        .navigationTitle("Connection details")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 ShareLink(item: log.fileURL) { Image(systemName: "square.and.arrow.up") }
@@ -210,31 +425,33 @@ struct LogView: View {
 struct ShortcutsHelpView: View {
     var body: some View {
         List {
-            Section("SMS / iMessage → band") {
-                step(1, "Open the Shortcuts app → Automation → + → Message.")
-                step(2, "Leave Sender and Message Contains empty (= every message). Choose \"Run Immediately\" and turn off \"Notify When Run\". Tap Next.")
-                step(3, "New Blank Automation → Add Action → search \"Send to Galaxy Fit3\".")
-                step(4, "Title: tap it → Select Variable → Shortcut Input → change it to Sender.")
-                step(5, "Message: Shortcut Input → Content. App: Messages. Tap Done.")
+            Section("Text messages") {
+                step(1, "Open Shortcuts → Automation → + → Message.")
+                step(2, "Leave Sender and Message Contains empty to include every message. Choose Run Immediately, then turn off Notify When Run.")
+                step(3, "Add the action called Send to Galaxy Fit3.")
+                step(4, "Set Title to Sender, Message to Shortcut Input → Content, and App to Messages. Tap Done.")
             }
-            Section("Gmail → band") {
-                Text("iOS only runs email automations for Apple's Mail app, not Gmail. "
-                     + "We'll set this up in the next step (forward Gmail to an iCloud address that Apple Mail pushes instantly).")
-                    .font(.callout)
+            Section("Email alerts") {
+                Text("Email forwarding setup is coming later. The current app can send text messages to your band with a Shortcuts automation.")
+                    .font(.body)
             }
-            Section("Test it") {
-                Text("Ask someone to text you, or send yourself an iMessage from another device. "
-                     + "Check the Protocol log if nothing shows up.")
-                    .font(.callout)
+            Section("If an alert does not appear") {
+                Text("Open Fit3 Buddy and check that the band says Connected. You can share Connection details with someone helping you.")
+                    .font(.body)
             }
         }
-        .navigationTitle("Shortcuts setup")
+        .font(.body)
+        .navigationTitle("Message alerts")
     }
 
     private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("\(n)").font(.headline).frame(width: 22)
-            Text(text).font(.callout)
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(n)")
+                .font(.title3.bold())
+                .frame(width: 28, height: 34)
+                .background(Color.accentColor.opacity(0.12), in: Circle())
+            Text(text).font(.body)
         }
+        .padding(.vertical, 6)
     }
 }

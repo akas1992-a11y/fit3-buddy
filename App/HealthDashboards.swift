@@ -348,7 +348,7 @@ struct HealthDashboardDetailView: View {
         case "sleep.rem": kind = "sleepREM"
         case "sleep.light": kind = "sleepCore"
         case "sleep.deep": kind = "sleepDeep"
-        case "activity.steps": kind = "stepCount"
+        case "activity.steps", "overall.summary", "overall.weekly", "overall.monthly", "overall.records", "overall.consistency", "overall.suggestions": kind = "stepCount"
         case "activity.distance": kind = "distanceWalkingRunning"
         case "activity.calories", "activity.activeCalories": kind = "activeEnergyBurned"
         case "activity.totalCalories": kind = "basalEnergyBurned"
@@ -365,6 +365,7 @@ struct HealthDashboardDetailView: View {
     }
 
     private func presentation(for metric: HealthMetric) -> MetricPresentation {
+        if metric.id.hasPrefix("overall.") { return overallPresentation(for: metric) }
         let bandSamples = readings
         if metric.id == "hr.current", let latest = band.liveHeartRateBPM,
            let date = band.heartRateLastUpdated, Date().timeIntervalSince(date) <= 120 {
@@ -502,6 +503,73 @@ struct HealthDashboardDetailView: View {
         }
         return .init(value: "Data unavailable", source: "No verified Apple Health or Fit3 reading found",
                      timestamp: healthData.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Not synced", available: false)
+    }
+
+    private func overallPresentation(for metric: HealthMetric) -> MetricPresentation {
+        let now = Date()
+        let dayStart = Calendar.current.startOfDay(for: now)
+        let stepRecords = healthData.records("stepCount", since: Calendar.current.date(byAdding: .year, value: -1, to: now) ?? .distantPast)
+        let workoutRecords = healthData.records("workout", since: Calendar.current.date(byAdding: .year, value: -1, to: now) ?? .distantPast)
+        let stepToday = stepRecords.filter { $0.startDate >= dayStart }.reduce(0) { $0 + $1.value }
+        let activeToday = healthData.records("appleExerciseTime", since: dayStart).reduce(0) { $0 + $1.value }
+        let sleepToday = sleepStageRecords.filter {
+            $0.startDate >= (Calendar.current.date(byAdding: .hour, value: -24, to: now) ?? .distantPast)
+                && $0.kind != "sleepAwake"
+        }.reduce(0) { $0 + $1.value }
+        let heart = healthData.records("heartRate", since: dayStart)
+        let oxygen = healthData.records("oxygenSaturation", since: dayStart)
+        let sources = Set((stepRecords + workoutRecords).map(\.sourceName))
+        let source = sources.count == 1 ? (sources.first ?? "Apple Health") : "Apple Health records"
+        let syncTime = healthData.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable"
+
+        switch metric.id {
+        case "overall.summary":
+            guard !stepRecords.isEmpty || !workoutRecords.isEmpty || !sleepStageRecords.isEmpty || !heart.isEmpty || !oxygen.isEmpty else {
+                return .init(value: "Data unavailable", source: "No verified records found", timestamp: syncTime, available: false)
+            }
+            var items: [String] = []
+            if !stepRecords.isEmpty { items.append("\(Int(stepToday.rounded())) steps today") }
+            if !workoutRecords.isEmpty { items.append("\(workoutRecords.filter { $0.startDate >= dayStart }.count) workouts today") }
+            if sleepToday > 0 { items.append("\(String(format: "%.1f", sleepToday / 3600)) h sleep") }
+            if let latest = heart.last { items.append("\(Int(latest.value.rounded())) BPM") }
+            if let latest = oxygen.last { items.append("\(Int(latest.value.rounded()))% SpO₂") }
+            return .init(value: items.isEmpty ? "No readings today" : items.joined(separator: " · "), source: source, timestamp: syncTime, available: true)
+        case "overall.weekly", "overall.monthly":
+            let days = metric.id == "overall.weekly" ? 7 : 30
+            let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: now) ?? .distantPast
+            let period = stepRecords.filter { $0.startDate >= cutoff }
+            guard !period.isEmpty else { return .init(value: "Data unavailable", source: "No verified step records", timestamp: syncTime, available: false) }
+            let total = period.reduce(0) { $0 + $1.value }
+            let active = healthData.records("appleExerciseTime", since: cutoff).reduce(0) { $0 + $1.value }
+            let workoutCount = workoutRecords.filter { $0.startDate >= cutoff }.count
+            return .init(value: "\(Int(total.rounded())) steps · \(Int(active.rounded())) active min · \(workoutCount) workouts",
+                         source: sourceLabel(period), timestamp: period.last?.endDate.formatted(date: .abbreviated, time: .shortened) ?? syncTime, available: true)
+        case "overall.records":
+            let byDay = Dictionary(grouping: stepRecords) { Calendar.current.startOfDay(for: $0.startDate) }
+            let bestStepDay = byDay.mapValues { $0.reduce(0) { $0 + $1.value } }.max { $0.value < $1.value }
+            let longestWorkout = workoutRecords.max { $0.value < $1.value }
+            guard bestStepDay != nil || longestWorkout != nil else { return .init(value: "Data unavailable", source: "No verified activity records", timestamp: syncTime, available: false) }
+            let steps = bestStepDay.map { "Best recorded day: \(Int($0.value.rounded())) steps" }
+            let workout = longestWorkout.map { "Longest recorded workout: \(Int(($0.value / 60).rounded())) min" }
+            return .init(value: [steps, workout].compactMap { $0 }.joined(separator: " · "),
+                         source: sourceLabel(stepRecords + workoutRecords), timestamp: syncTime, available: true)
+        case "overall.consistency":
+            let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: now) ?? .distantPast
+            let period = stepRecords.filter { $0.startDate >= cutoff }
+            guard !period.isEmpty else { return .init(value: "Data unavailable", source: "No verified step history", timestamp: syncTime, available: false) }
+            let daysWithData = Set(period.map { Calendar.current.startOfDay(for: $0.startDate) }).count
+            return .init(value: "\(daysWithData) of the last \(range.days) days have step records",
+                         source: sourceLabel(period), timestamp: period.last?.endDate.formatted(date: .abbreviated, time: .shortened) ?? syncTime, available: true)
+        case "overall.suggestions":
+            let cutoff = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? .distantPast
+            let period = stepRecords.filter { $0.startDate >= cutoff }
+            guard !period.isEmpty else { return .init(value: "Data unavailable", source: "No verified activity history", timestamp: syncTime, available: false) }
+            let daysWithData = Set(period.map { Calendar.current.startOfDay(for: $0.startDate) }).count
+            return .init(value: "Step records were found on \(daysWithData) of the last 7 days. Keep choosing a pace that feels comfortable.",
+                         source: sourceLabel(period), timestamp: period.last?.endDate.formatted(date: .abbreviated, time: .shortened) ?? syncTime, available: true)
+        default:
+            return .init(value: "Data unavailable", source: "No verified records found", timestamp: syncTime, available: false)
+        }
     }
 
     private func readingPresentation(_ reading: HealthReading, value: String, unit: String) -> MetricPresentation {

@@ -14,6 +14,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     welcome
+                    healthDashboardCards
                     connectionCard
                     quickActions
                     callsCard
@@ -124,6 +125,39 @@ struct ContentView: View {
                                     icon: "arrow.clockwise", disabled: !band.hasSavedBand) {
                     band.reconnect()
                 }
+            }
+        }
+    }
+
+    private var healthDashboardCards: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Health dashboards")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("Shows only readings received from the band. Missing metrics stay unavailable.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            ForEach(HealthDashboard.allCases) { dashboard in
+                NavigationLink {
+                    HealthDashboardDetailView(dashboard: dashboard)
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: dashboard.symbol)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color(red: 0.10, green: 0.42, blue: 0.34))
+                            .frame(width: 42, height: 42)
+                            .background(Color(red: 0.10, green: 0.42, blue: 0.34).opacity(0.10), in: RoundedRectangle(cornerRadius: 13))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(dashboard.title).font(.headline).foregroundStyle(.primary)
+                            Text(dashboard.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(14)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
         }
     }

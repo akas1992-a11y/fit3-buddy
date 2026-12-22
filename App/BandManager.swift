@@ -6,8 +6,16 @@ import Fit3Kit
 import UIKit
 #endif
 
+struct BandHeartRateSample: Codable, Identifiable {
+    var id = UUID()
+    let date: Date
+    let bpm: Int
+}
+
 enum BandUUID {
     static let service = CBUUID(string: "1A1A") // 00001a1a-0000-1000-8000-00805f9b34fb
+    static let heartRateService = CBUUID(string: "180D")
+    static let heartRateMeasurement = CBUUID(string: "2A37")
     static let notify = CBUUID(string: "797AE4E9-2E58-4FE8-B48D-B5C79599FB9B")
     static let write = CBUUID(string: "63E30BAD-4206-4596-839F-E47CBF7A4B5D")
 }
@@ -52,6 +60,9 @@ final class BandManager: NSObject, ObservableObject {
     @Published private(set) var bandName: String?
     @Published private(set) var softwareVersion: String?
     @Published private(set) var battery: BatteryCodec.Reading?
+    @Published private(set) var liveHeartRateBPM: Int?
+    @Published private(set) var heartRateLastUpdated: Date?
+    @Published private(set) var heartRateHistory: [BandHeartRateSample] = []
     @Published private(set) var lastResult = ""
     @Published private(set) var faces: [WatchFaceCodec.Face] = []
     @Published private(set) var facesLoading = false
@@ -65,6 +76,7 @@ final class BandManager: NSObject, ObservableObject {
     private var peripheral: CBPeripheral?
     private var writeChar: CBCharacteristic?
     private var notifyChar: CBCharacteristic?
+    private var heartRateChar: CBCharacteristic?
     private var writeType: CBCharacteristicWriteType = .withResponse
     private var generation = 0
 
@@ -113,6 +125,7 @@ final class BandManager: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        heartRateHistory = Self.loadHeartRateHistory()
         bandName = defaults.string(forKey: "band.name")
         softwareVersion = defaults.string(forKey: "band.softwareVersion")
         central = CBCentralManager(delegate: self, queue: nil, options: [
@@ -193,6 +206,44 @@ final class BandManager: NSObject, ObservableObject {
     func requestBattery() {
         guard sapReady else { return }
         send(service: SapService.settings, BatteryCodec.request)
+    }
+
+    private static var heartRateHistoryURL: URL {
+        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("Fit3BuddyHeartRateHistory.json")
+    }
+
+    private static func loadHeartRateHistory() -> [BandHeartRateSample] {
+        guard let data = try? Data(contentsOf: heartRateHistoryURL),
+              let samples = try? JSONDecoder().decode([BandHeartRateSample].self, from: data) else { return [] }
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        return Array(samples.filter { $0.date >= cutoff }.suffix(20_000))
+    }
+
+    private func receiveHeartRateMeasurement(_ data: Data) {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 2 else { return }
+        let flags = bytes[0]
+        let bpm: Int
+        if flags & 0x01 == 0 {
+            bpm = Int(bytes[1])
+        } else {
+            guard bytes.count >= 3 else { return }
+            bpm = Int(UInt16(bytes[1]) | (UInt16(bytes[2]) << 8))
+        }
+        guard (25...240).contains(bpm) else { return }
+        let now = Date()
+        liveHeartRateBPM = bpm
+        heartRateLastUpdated = now
+        heartRateHistory.append(BandHeartRateSample(date: now, bpm: bpm))
+        let cutoff = now.addingTimeInterval(-30 * 24 * 60 * 60)
+        if heartRateHistory.count > 20_000 || (heartRateHistory.first?.date ?? now) < cutoff {
+            heartRateHistory = Array(heartRateHistory.filter { $0.date >= cutoff }.suffix(20_000))
+        }
+        if let data = try? JSONEncoder().encode(heartRateHistory) {
+            try? data.write(to: Self.heartRateHistoryURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     func sendTestNotification() {
@@ -727,6 +778,9 @@ extension BandManager: CBPeripheralDelegate {
         if let error { fail("Service discovery failed: \(error.localizedDescription)"); return }
         let services = p.services ?? []
         log.add("Services: " + services.map { $0.uuid.uuidString }.joined(separator: ", "))
+        if let heartRate = services.first(where: { $0.uuid == BandUUID.heartRateService }) {
+            p.discoverCharacteristics([BandUUID.heartRateMeasurement], for: heartRate)
+        }
         guard let sap = services.first(where: { $0.uuid == BandUUID.service }) else {
             log.add("⚠️ SAP service 1A1A not found. Is this a Galaxy Fit3?")
             return
@@ -737,6 +791,23 @@ extension BandManager: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         if let error { fail("Characteristic discovery failed: \(error.localizedDescription)"); return }
         let chars = service.characteristics ?? []
+        if service.uuid == BandUUID.heartRateService {
+            guard let measurement = chars.first(where: { $0.uuid == BandUUID.heartRateMeasurement }) else {
+                log.add("Fit3 HR measurement characteristic unavailable")
+                return
+            }
+            heartRateChar = measurement
+            if measurement.properties.contains(.notify) {
+                p.setNotifyValue(true, for: measurement)
+                log.add("Subscribed to Fit3 heart-rate measurement")
+            } else if measurement.properties.contains(.read) {
+                p.readValue(for: measurement)
+                log.add("Requested one Fit3 heart-rate reading")
+            } else {
+                log.add("Fit3 heart-rate characteristic cannot be read or subscribed")
+            }
+            return
+        }
         log.add("Characteristics: " + chars.map { "\($0.uuid.uuidString)(\($0.properties.rawValue))" }.joined(separator: ", "))
         guard let notify = chars.first(where: { $0.uuid == BandUUID.notify }),
               let write = chars.first(where: { $0.uuid == BandUUID.write }) else {
@@ -757,6 +828,11 @@ extension BandManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        if c.uuid == BandUUID.heartRateMeasurement {
+            if let error { log.add("Heart-rate subscription failed: \(error.localizedDescription)") }
+            else { log.add(c.isNotifying ? "Fit3 heart-rate stream active" : "Fit3 heart-rate stream stopped") }
+            return
+        }
         if let error {
             // An "insufficient authentication/encryption" error here usually means iOS is pairing.
             log.add("Subscribe error: \(error.localizedDescription)")
@@ -792,7 +868,12 @@ extension BandManager: CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
-        guard error == nil, c.uuid == BandUUID.notify, let value = c.value else { return }
+        guard error == nil, let value = c.value else { return }
+        if c.uuid == BandUUID.heartRateMeasurement {
+            receiveHeartRateMeasurement(value)
+            return
+        }
+        guard c.uuid == BandUUID.notify else { return }
         handleIncoming([UInt8](value))
     }
 

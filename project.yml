@@ -1,0 +1,42 @@
+name: Fit3Buddy
+options:
+  bundleIdPrefix: com.akas1992
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  Fit3Kit:
+    path: Fit3Kit
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Fit3Buddy:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: App
+    dependencies:
+      - package: Fit3Kit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Fit3 Buddy
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSBluetoothAlwaysUsageDescription: Fit3 Buddy connects to your Galaxy Fit3 band to show notifications and sync data.
+        UIBackgroundModes: [bluetooth-central, audio]
+    settings:
+      base:
+        # Change this if Xcode says the bundle id is taken (must be unique per Apple ID).
+        PRODUCT_BUNDLE_IDENTIFIER: com.akas1992.fit3buddy.app
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"

@@ -16,7 +16,11 @@ Tap **Connect Apple Health** inside a dashboard and allow read access to the typ
 
 The app supports current Fit3 Bluetooth heart rate plus HealthKit records for heart rate, resting heart rate, blood oxygen, steps, walking/running distance, active and basal energy, exercise minutes, floors climbed, sleep stages, and workouts. Workout pace and speed are calculated only when HealthKit provides matching duration and distance for the same workout. Overnight heart rate and oxygen are shown only when samples overlap a sleep session from the same Health source. The app prefers a source whose name identifies Fit3 when one is present; otherwise it selects one source for a metric to reduce duplicate totals and labels that source.
 
-Stress readings, sleep score, snoring, high/low heart-rate alert events, raw accelerometer/gyroscope/barometer streams, fall events, automatic-workout detection status, and GPS routes are unavailable unless a verified source is added later. The app does not claim Samsung Health Data SDK or Health Connect access on iPhone; those are Android integrations.
+Stress readings, sleep score, snoring, high/low heart-rate alert events, raw accelerometer/gyroscope/barometer streams, fall events, and automatic-workout detection status remain unavailable because no verified iPhone source is connected for them. Workout GPS routes are displayed when Apple Health provides route samples linked to a workout; availability and source depend on the app that recorded that workout. The app does not claim Samsung Health Data SDK or Health Connect access on iPhone; those are Android integrations.
+
+## Watch faces
+
+The app can list and switch between faces already installed on the Galaxy Fit3, and links to a free preview gallery. Adding new face files directly from iPhone is not supported by the current Fit3 Bluetooth interface; the app does not claim that preview links install faces.
 
 ## Bluefy connection page
 

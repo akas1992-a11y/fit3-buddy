@@ -348,7 +348,7 @@ struct HealthDashboardDetailView: View {
         case "sleep.rem": kind = "sleepREM"
         case "sleep.light": kind = "sleepCore"
         case "sleep.deep": kind = "sleepDeep"
-        case "activity.steps", "overall.summary", "overall.weekly", "overall.monthly", "overall.records", "overall.consistency", "overall.suggestions": kind = "stepCount"
+        case "activity.steps", "activity.progress", "overall.summary", "overall.weekly", "overall.monthly", "overall.records", "overall.consistency", "overall.suggestions": kind = "stepCount"
         case "activity.distance": kind = "distanceWalkingRunning"
         case "activity.calories", "activity.activeCalories": kind = "activeEnergyBurned"
         case "activity.totalCalories": kind = "basalEnergyBurned"
@@ -414,6 +414,16 @@ struct HealthDashboardDetailView: View {
                 case "sleep.rem": relevant = sleep.filter { $0.kind == "sleepREM" }
                 case "sleep.light": relevant = sleep.filter { $0.kind == "sleepCore" }
                 case "sleep.deep": relevant = sleep.filter { $0.kind == "sleepDeep" }
+                case "sleep.consistency":
+                    let starts = sessions.compactMap { session in session.min(by: { $0.startDate < $1.startDate })?.startDate }
+                    guard starts.count >= 2 else {
+                        return .init(value: "Data unavailable", source: "At least two recorded nights are needed", timestamp: "Unavailable", available: false)
+                    }
+                    let seconds = starts.map { (Calendar.current.component(.hour, from: $0) * 3600 + Calendar.current.component(.minute, from: $0) * 60 + Calendar.current.component(.second, from: $0) - 12 * 3600 + 24 * 3600) % (24 * 3600) }.sorted()
+                    let median = seconds[seconds.count / 2]
+                    let deviation = seconds.map { abs($0 - median) }.reduce(0, +) / Double(seconds.count) / 60
+                    return .init(value: "Bedtime varied by about \(Int(deviation.rounded())) min across \(starts.count) nights",
+                                 source: sourceLabel(sleep), timestamp: sleep.max(by: { $0.endDate < $1.endDate })?.endDate.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable", available: true)
                 case "sleep.start":
                     guard let latestSession = sessions.max(by: { ($0.map(\.endDate).max() ?? .distantPast) < ($1.map(\.endDate).max() ?? .distantPast) }),
                           let first = latestSession.min(by: { $0.startDate < $1.startDate }) else { return .init(value: "Data unavailable", source: "No verified sleep session", timestamp: "Unavailable", available: false) }
@@ -472,6 +482,7 @@ struct HealthDashboardDetailView: View {
                 case "activity.totalCalories": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
                 case "activity.minutes": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
                 case "activity.floors": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded()))"
+                case "activity.progress": value = "\(Int(records.reduce(0) { $0 + $1.value }.rounded())) steps recorded; no goal set"
                 default: value = "\(Int(records.last!.value.rounded()))"
                 }
                 return .init(value: value, source: sourceLabel(records), timestamp: records.last!.endDate.formatted(date: .abbreviated, time: .shortened), available: true)
@@ -511,15 +522,14 @@ struct HealthDashboardDetailView: View {
         let stepRecords = healthData.records("stepCount", since: Calendar.current.date(byAdding: .year, value: -1, to: now) ?? .distantPast)
         let workoutRecords = healthData.records("workout", since: Calendar.current.date(byAdding: .year, value: -1, to: now) ?? .distantPast)
         let stepToday = stepRecords.filter { $0.startDate >= dayStart }.reduce(0) { $0 + $1.value }
-        let activeToday = healthData.records("appleExerciseTime", since: dayStart).reduce(0) { $0 + $1.value }
         let sleepToday = sleepStageRecords.filter {
             $0.startDate >= (Calendar.current.date(byAdding: .hour, value: -24, to: now) ?? .distantPast)
                 && $0.kind != "sleepAwake"
         }.reduce(0) { $0 + $1.value }
         let heart = healthData.records("heartRate", since: dayStart)
         let oxygen = healthData.records("oxygenSaturation", since: dayStart)
-        let sources = Set((stepRecords + workoutRecords).map(\.sourceName))
-        let source = sources.count == 1 ? (sources.first ?? "Apple Health") : "Apple Health records"
+        let summaryRecords = stepRecords + workoutRecords + sleepStageRecords + heart + oxygen
+        let source = sourceLabel(summaryRecords)
         let syncTime = healthData.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable"
 
         switch metric.id {

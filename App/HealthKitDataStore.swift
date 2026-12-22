@@ -77,8 +77,26 @@ final class HealthDataStore: ObservableObject {
     }
 
     func records(_ kind: String, since date: Date? = nil) -> [HealthReading] {
-        readings.filter { $0.kind == kind && (date == nil || $0.startDate >= date!) }
-            .sorted { $0.startDate < $1.startDate }
+        let candidates = readings.filter { $0.kind == kind && (date == nil || $0.startDate >= date!) }
+        guard !candidates.isEmpty else { return [] }
+        let fit3 = candidates.filter {
+            $0.sourceName.localizedCaseInsensitiveContains("fit3")
+                || $0.sourceBundleIdentifier.localizedCaseInsensitiveContains("fit3")
+        }
+        let selected: [HealthReading]
+        if !fit3.isEmpty {
+            selected = fit3
+        } else {
+            let bySource = Dictionary(grouping: candidates, by: \.sourceBundleIdentifier)
+            if bySource.count <= 1 {
+                selected = candidates
+            } else if let primarySource = bySource.max(by: { $0.value.count < $1.value.count })?.key {
+                selected = candidates.filter { $0.sourceBundleIdentifier == primarySource }
+            } else {
+                selected = candidates
+            }
+        }
+        return selected.sorted { $0.startDate < $1.startDate }
     }
 
     private func requestedTypes() -> Set<HKObjectType>? {

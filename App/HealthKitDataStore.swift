@@ -34,6 +34,7 @@ final class HealthDataStore: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var lastSync: Date?
     @Published private(set) var status = "Apple Health is not connected."
+    @Published private(set) var hasRequestedHealthAccess = UserDefaults.standard.bool(forKey: "healthkit.access.requested")
 
     private let store = HKHealthStore()
 
@@ -56,9 +57,15 @@ final class HealthDataStore: ObservableObject {
                     self.status = "Apple Health permission could not be requested: \(error.localizedDescription)"
                     return
                 }
+                self.hasRequestedHealthAccess = true
+                UserDefaults.standard.set(true, forKey: "healthkit.access.requested")
                 self.loadSamples()
             }
         }
+    }
+
+    func refreshIfRequested() {
+        if hasRequestedHealthAccess { refresh() }
     }
 
     func refresh() {

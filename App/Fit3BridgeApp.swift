@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct Fit3BuddyApp: App {
     @StateObject private var healthData = HealthDataStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Create the Bluetooth manager immediately so iOS state restoration works
@@ -18,6 +19,10 @@ struct Fit3BuddyApp: App {
                 .environmentObject(BandManager.shared)
                 .environmentObject(Logbook.shared)
                 .environmentObject(healthData)
+                .onAppear { healthData.refreshIfRequested() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { healthData.refreshIfRequested() }
+                }
         }
     }
 }

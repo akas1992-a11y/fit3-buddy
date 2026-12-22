@@ -352,8 +352,8 @@ struct HealthDashboardDetailView: View {
         case "sleep.deep": kind = "sleepDeep"
         case "activity.steps", "activity.progress", "overall.summary", "overall.weekly", "overall.monthly", "overall.records", "overall.consistency", "overall.suggestions": kind = "stepCount"
         case "activity.distance": kind = "distanceWalkingRunning"
-        case "activity.calories", "activity.activeCalories": kind = "activeEnergyBurned"
-        case "activity.totalCalories": kind = "basalEnergyBurned"
+        case "activity.calories", "activity.totalCalories": kind = "basalEnergyBurned"
+        case "activity.activeCalories": kind = "activeEnergyBurned"
         case "activity.minutes": kind = "appleExerciseTime"
         case "activity.floors", "sensor.elevation": kind = "flightsClimbed"
         case "workout.walk", "workout.run", "workout.cycle", "workout.swim", "workout.other", "workout.duration": kind = "workout"
@@ -464,7 +464,7 @@ struct HealthDashboardDetailView: View {
             let kilometers = records.reduce(0) { $0 + $1.value }
             return readingPresentation(records.last!, value: String(format: "%.2f", kilometers), unit: "")
         }
-        if metric.id == "activity.totalCalories" {
+        if metric.id == "activity.totalCalories" || metric.id == "activity.calories" {
             let active = healthData.records("activeEnergyBurned", since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
             let basal = healthData.records("basalEnergyBurned", since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
             if !active.isEmpty || !basal.isEmpty {

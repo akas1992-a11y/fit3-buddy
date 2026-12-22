@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fit3 Bridge – Web test</title>
+<title>Fit3 Buddy – Web test</title>
 <style>
   body { font: 16px -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; background: #f2f2f7; color: #111; }
   h1 { font-size: 22px; margin: 4px 0 12px; }
@@ -19,7 +19,7 @@
 </style>
 </head>
 <body>
-<h1>Fit3 Bridge · Web test <span class="muted">v5</span></h1>
+<h1>Fit3 Buddy · Web test <span class="muted">v5</span></h1>
 <div class="card">
   <div id="status">Not connected</div>
   <div class="muted" id="info"></div>
@@ -28,7 +28,7 @@
 </div>
 <div class="card">
   <input id="title" value="Hello from iPhone">
-  <input id="body" value="Fit3 Bridge web test works 🎉">
+  <input id="body" value="Fit3 Buddy web test works 🎉">
   <button id="notify" disabled>Send notification</button>
   <button id="time" disabled>Sync time</button>
   <button id="battery" disabled>Battery</button>
@@ -225,7 +225,7 @@ $("connect").onclick = async () => {
   }
 };
 $("notify").onclick = () => send(P.SERVICE.NOTIFICATIONS, P.newNotification({
-  sequence: seq++, title: $("title").value, text: $("body").value, appName: "Fit3 Bridge",
+  sequence: seq++, title: $("title").value, text: $("body").value, appName: "Fit3 Buddy",
   packageName: "com.fit3bridge.app", whenMillis: Date.now(), appId: 20,
 }));
 $("time").onclick = () => send(P.SERVICE.OOBE, initSettings());

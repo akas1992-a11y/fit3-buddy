@@ -274,12 +274,12 @@ struct HealthDashboardDetailView: View {
         case "sleep.deep": kind = "sleepDeep"
         case "sleep.start", "sleep.wake", "sleep.history", "sleep.consistency": kind = "sleepREM"
         case "activity.steps": kind = "stepCount"
-        case "activity.distance", "workout.distance": kind = "distanceWalkingRunning"
+        case "activity.distance": kind = "distanceWalkingRunning"
         case "activity.calories", "activity.activeCalories": kind = "activeEnergyBurned"
         case "activity.totalCalories": kind = "basalEnergyBurned"
         case "activity.minutes": kind = "appleExerciseTime"
         case "activity.floors", "sensor.elevation": kind = "flightsClimbed"
-        case "workout.walk", "workout.run", "workout.cycle", "workout.swim", "workout.other", "workout.duration", "workout.pace", "workout.speed": kind = "workout"
+        case "workout.walk", "workout.run", "workout.cycle", "workout.swim", "workout.other", "workout.duration": kind = "workout"
         default: kind = nil
         }
         guard let kind else { return [] }
@@ -343,9 +343,26 @@ struct HealthDashboardDetailView: View {
                 case "sleep.wake": return readingPresentation(sleep.max(by: { $0.endDate < $1.endDate })!, value: sleep.max(by: { $0.endDate < $1.endDate })!.endDate.formatted(date: .abbreviated, time: .shortened), unit: "")
                 default: relevant = sleep.filter { $0.kind != "sleepAwake" }
                 }
-                let minutes = relevant.reduce(0) { $0 + $1.value } / 60
-                let value = metric.id == "sleep.history" ? "\(Set(sleep.map { Calendar.current.startOfDay(for: $0.startDate) }).count) nights" : "\(Int(minutes.rounded()))"
+                let totalSeconds = relevant.reduce(0) { $0 + $1.value }
+                let value: String
+                if metric.id == "sleep.history" {
+                    value = "\(Set(sleep.map { Calendar.current.startOfDay(for: $0.startDate) }).count) nights"
+                } else if metric.id == "sleep.duration" || metric.id == "sleep.asleep" {
+                    value = String(format: "%.1f", totalSeconds / 3600)
+                } else {
+                    value = "\(Int((totalSeconds / 60).rounded()))"
+                }
                 return .init(value: value, source: sourceLabel(sleep), timestamp: (sleep.max(by: { $0.endDate < $1.endDate })?.endDate ?? Date()).formatted(date: .abbreviated, time: .shortened), available: true)
+            }
+        }
+        if metric.id == "activity.totalCalories" {
+            let active = healthData.records("activeEnergyBurned", since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
+            let basal = healthData.records("basalEnergyBurned", since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
+            if !active.isEmpty || !basal.isEmpty {
+                let all = active + basal
+                let total = all.reduce(0) { $0 + $1.value }
+                return .init(value: "\(Int(total.rounded()))", source: sourceLabel(all),
+                             timestamp: all.map(\.endDate).max()?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable", available: true)
             }
         }
         if metric.id == "activity.steps" || metric.id == "activity.distance" || metric.id.hasPrefix("activity.") {
@@ -373,8 +390,13 @@ struct HealthDashboardDetailView: View {
             default: matching = records
             }
             if let latest = matching.last {
-                let value = metric.id == "workout.duration" ? "\(Int((latest.value / 60).rounded()))" : (latest.detail ?? "Workout")
-                return readingPresentation(latest, value: metric.id == "workout.other" ? "\(matching.count) workouts" : value, unit: "")
+                let value: String
+                if metric.id == "workout.duration" {
+                    value = "\(Int((latest.value / 60).rounded()))"
+                } else {
+                    value = "\(matching.count) workouts"
+                }
+                return readingPresentation(latest, value: value, unit: "")
             }
         }
         if ["hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends"].contains(metric.id), !bandSamples.isEmpty {
@@ -387,7 +409,7 @@ struct HealthDashboardDetailView: View {
     }
 
     private func readingPresentation(_ reading: HealthReading, value: String, unit: String) -> MetricPresentation {
-        .init(value: value + (unit.isEmpty ? "" : " \(unit)"), source: reading.sourceName,
+        .init(value: value, source: reading.sourceName,
               timestamp: reading.endDate.formatted(date: .abbreviated, time: .shortened), available: true)
     }
 

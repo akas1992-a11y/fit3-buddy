@@ -104,10 +104,8 @@ struct ContentView: View {
                                     icon: "bell.badge.fill", disabled: !band.isReady) {
                     band.sendTestNotification()
                 }
-                DashboardActionTile(title: "Watch faces", detail: "Choose one on your band",
-                                    icon: "watchface.applewatch.case", disabled: !band.isReady) {
-                    band.loadWatchFaces()
-                } actionContent: {
+                DashboardLinkTile(title: "Watch faces", detail: "Choose one on your band",
+                                   icon: "watchface.applewatch.case", disabled: !band.isReady) {
                     WatchFacesView()
                 }
                 DashboardActionTile(title: "Sync time", detail: "Set the band clock",
@@ -219,43 +217,19 @@ struct ContentView: View {
     }
 }
 
-private struct DashboardActionTile<Destination: View>: View {
+private struct DashboardActionTile: View {
     let title: String
     let detail: String
     let icon: String
     var disabled = false
     let action: () -> Void
-    @ViewBuilder var actionContent: () -> Destination
-
-    init(title: String, detail: String, icon: String, disabled: Bool = false, action: @escaping () -> Void) where Destination == EmptyView {
-        self.title = title
-        self.detail = detail
-        self.icon = icon
-        self.disabled = disabled
-        self.action = action
-        self.actionContent = { EmptyView() }
-    }
-
-    init(title: String, detail: String, icon: String, disabled: Bool = false, @ViewBuilder actionContent: @escaping () -> Destination) where Destination: View {
-        self.title = title
-        self.detail = detail
-        self.icon = icon
-        self.disabled = disabled
-        self.action = {}
-        self.actionContent = actionContent
-    }
 
     var body: some View {
-        Group {
-            if Destination.self == EmptyView.self {
-                Button(action: action) { tile }
-                    .disabled(disabled)
-            } else {
-                NavigationLink(destination: actionContent()) { tile }
-                    .disabled(disabled)
-            }
+        Button(action: action) {
+            tile
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
     }
 
     private var tile: some View {
@@ -279,6 +253,41 @@ private struct DashboardActionTile<Destination: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.05), lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct DashboardLinkTile<Destination: View>: View {
+    let title: String
+    let detail: String
+    let icon: String
+    var disabled = false
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink(destination: destination()) {
+            VStack(alignment: .leading, spacing: 9) {
+                Image(systemName: icon)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(disabled ? Color.secondary : Color(red: 0.10, green: 0.42, blue: 0.34))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
     }
 }
 

@@ -11,9 +11,10 @@ struct HealthReading: Identifiable {
     let sourceName: String
     let sourceBundleIdentifier: String
     let detail: String?
+    let correlationID: UUID?
 
     init(kind: String, value: Double, startDate: Date, endDate: Date, sourceName: String,
-         sourceBundleIdentifier: String, detail: String? = nil) {
+         sourceBundleIdentifier: String, detail: String? = nil, correlationID: UUID? = nil) {
         self.id = UUID()
         self.kind = kind
         self.value = value
@@ -22,6 +23,7 @@ struct HealthReading: Identifiable {
         self.sourceName = sourceName
         self.sourceBundleIdentifier = sourceBundleIdentifier
         self.detail = detail
+        self.correlationID = correlationID
     }
 }
 
@@ -108,7 +110,7 @@ final class HealthDataStore: ObservableObject {
             group.enter()
             let query = HKSampleQuery(sampleType: sampleType, predicate: predicate, limit: 20_000,
                                       sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { _, samples, _ in
-                let decoded = (samples ?? []).compactMap { Self.decode($0) }
+                let decoded = (samples ?? []).flatMap { Self.decode($0) }
                 lock.lock()
                 collected.append(contentsOf: decoded)
                 lock.unlock()
@@ -133,7 +135,7 @@ final class HealthDataStore: ObservableObject {
         }
     }
 
-    private nonisolated static func decode(_ sample: HKSample) -> HealthReading? {
+    private nonisolated static func decode(_ sample: HKSample) -> [HealthReading] {
         let sourceName = sample.sourceRevision.source.name
         let bundle = sample.sourceRevision.source.bundleIdentifier
         if let quantity = sample as? HKQuantitySample {
@@ -159,12 +161,12 @@ final class HealthDataStore: ObservableObject {
                 kind = "appleExerciseTime"; unit = .minute()
             case HKQuantityTypeIdentifier.flightsClimbed.rawValue:
                 kind = "flightsClimbed"; unit = .count()
-            default: return nil
+            default: return []
             }
             var value = quantity.quantity.doubleValue(for: unit)
             if kind == "oxygenSaturation" { value *= 100 }
-            return HealthReading(kind: kind, value: value, startDate: sample.startDate, endDate: sample.endDate,
-                                 sourceName: sourceName, sourceBundleIdentifier: bundle)
+            return [HealthReading(kind: kind, value: value, startDate: sample.startDate, endDate: sample.endDate,
+                                  sourceName: sourceName, sourceBundleIdentifier: bundle)]
         }
         if let category = sample as? HKCategorySample, category.categoryType.identifier == HKCategoryTypeIdentifier.sleepAnalysis.rawValue {
             let kind: String
@@ -177,16 +179,24 @@ final class HealthDataStore: ObservableObject {
             case HKCategoryValueSleepAnalysis.inBed.rawValue: kind = "sleepInBed"
             default: return nil
             }
-            return HealthReading(kind: kind, value: sample.endDate.timeIntervalSince(sample.startDate),
-                                 startDate: sample.startDate, endDate: sample.endDate,
-                                 sourceName: sourceName, sourceBundleIdentifier: bundle)
+            return [HealthReading(kind: kind, value: sample.endDate.timeIntervalSince(sample.startDate),
+                                  startDate: sample.startDate, endDate: sample.endDate,
+                                  sourceName: sourceName, sourceBundleIdentifier: bundle)]
         }
         if let workout = sample as? HKWorkout {
-            return HealthReading(kind: "workout", value: workout.duration, startDate: workout.startDate, endDate: workout.endDate,
-                                 sourceName: sourceName, sourceBundleIdentifier: bundle,
-                                 detail: workout.workoutActivityType.name)
+            var decoded = [HealthReading(kind: "workout", value: workout.duration, startDate: workout.startDate, endDate: workout.endDate,
+                                         sourceName: sourceName, sourceBundleIdentifier: bundle,
+                                         detail: workout.workoutActivityType.name, correlationID: workout.uuid)]
+            if let distance = workout.totalDistance {
+                decoded.append(HealthReading(kind: "workoutDistance",
+                                             value: distance.doubleValue(for: .meterUnit(with: .kilo)),
+                                             startDate: workout.startDate, endDate: workout.endDate,
+                                             sourceName: sourceName, sourceBundleIdentifier: bundle,
+                                             detail: workout.workoutActivityType.name, correlationID: workout.uuid))
+            }
+            return decoded
         }
-        return nil
+        return []
     }
 }
 

@@ -260,19 +260,91 @@ struct HealthDashboardDetailView: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    private var sleepStageRecords: [HealthReading] {
+        healthData.readings.filter {
+            ["sleepREM", "sleepCore", "sleepDeep", "sleepAwake", "sleepUnspecified"].contains($0.kind)
+        }
+    }
+
+    private func sleepSessions(since cutoff: Date) -> [[HealthReading]] {
+        let stages = sleepStageRecords.filter { $0.startDate >= cutoff }
+        let grouped = Dictionary(grouping: stages) { reading -> String in
+            let hour = Calendar.current.component(.hour, from: reading.startDate)
+            let sessionDay = hour < 12
+                ? (Calendar.current.date(byAdding: .day, value: -1, to: reading.startDate) ?? reading.startDate)
+                : reading.startDate
+            let day = Calendar.current.startOfDay(for: sessionDay).timeIntervalSince1970
+            return "\(reading.sourceBundleIdentifier)|\(day)"
+        }
+        return grouped.values.map { $0.sorted { $0.startDate < $1.startDate } }
+    }
+
+    private func sleepCorrelatedRecords(kind: String, since cutoff: Date) -> [HealthReading] {
+        let targets = healthData.readings.filter { $0.kind == kind && $0.startDate >= cutoff }
+        let sessions = sleepSessions(since: cutoff)
+        return targets.filter { target in
+            sessions.contains { session in
+                guard let first = session.first, first.sourceBundleIdentifier == target.sourceBundleIdentifier,
+                      let start = session.map(\.startDate).min(), let end = session.map(\.endDate).max() else { return false }
+                return target.startDate >= start && target.endDate <= end
+            }
+        }.sorted { $0.startDate < $1.startDate }
+    }
+
+    private func workoutCorrelatedHeartRates(since cutoff: Date) -> [HealthReading] {
+        let workouts = healthData.readings.filter { $0.kind == "workout" && $0.startDate >= cutoff }
+        let rates = healthData.readings.filter { $0.kind == "heartRate" && $0.startDate >= cutoff }
+        return rates.filter { rate in
+            workouts.contains { workout in
+                rate.sourceBundleIdentifier == workout.sourceBundleIdentifier
+                    && rate.startDate >= workout.startDate && rate.endDate <= workout.endDate
+            }
+        }.sorted { $0.startDate < $1.startDate }
+    }
+
+    private func workoutDerivedRecords(metricID: String, since cutoff: Date) -> [HealthReading] {
+        let workouts = healthData.readings.filter { $0.kind == "workout" && $0.startDate >= cutoff }
+        let distances = healthData.readings.filter { $0.kind == "workoutDistance" && $0.startDate >= cutoff }
+        return workouts.compactMap { workout in
+            guard let id = workout.correlationID,
+                  let distance = distances.first(where: { $0.correlationID == id && $0.sourceBundleIdentifier == workout.sourceBundleIdentifier }),
+                  workout.value > 0, distance.value > 0 else { return nil }
+            let value = metricID == "workout.pace"
+                ? workout.value / 60 / distance.value
+                : distance.value / (workout.value / 3600)
+            return HealthReading(kind: metricID, value: value, startDate: workout.startDate, endDate: workout.endDate,
+                                 sourceName: workout.sourceName, sourceBundleIdentifier: workout.sourceBundleIdentifier,
+                                 detail: workout.detail, correlationID: id)
+        }.sorted { $0.startDate < $1.startDate }
+    }
+
     private func healthRecords(for metric: HealthMetric) -> [HealthReading] {
         let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast
+        if metric.id == "workout.pace" || metric.id == "workout.speed" {
+            return workoutDerivedRecords(metricID: metric.id, since: cutoff)
+        }
+        if metric.id == "workout.distance" {
+            return healthData.records("workoutDistance", since: cutoff)
+        }
+        if metric.id == "sleep.spo2" || metric.id == "spo2.overnight" {
+            return sleepCorrelatedRecords(kind: "oxygenSaturation", since: cutoff)
+        }
+        if metric.id == "sleep.hr" {
+            return sleepCorrelatedRecords(kind: "heartRate", since: cutoff)
+        }
+        if metric.id == "hr.workout" || metric.id == "workout.hr" {
+            return workoutCorrelatedHeartRates(since: cutoff)
+        }
         let kind: String?
         switch metric.id {
         case "hr.resting": kind = "restingHeartRate"
-        case "hr.current", "hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends", "hr.workout": kind = "heartRate"
-        case "spo2.current", "spo2.minimum", "spo2.maximum", "spo2.average", "spo2.overnight", "spo2.trends", "sleep.spo2": kind = "oxygenSaturation"
-        case "sleep.duration", "sleep.asleep": kind = "sleepREM"
+        case "hr.current", "hr.minimum", "hr.maximum", "hr.average", "hr.history", "hr.trends": kind = "heartRate"
+        case "spo2.current", "spo2.minimum", "spo2.maximum", "spo2.average", "spo2.trends": kind = "oxygenSaturation"
+        case "sleep.duration", "sleep.asleep", "sleep.start", "sleep.wake", "sleep.history", "sleep.consistency": kind = "sleepREM"
         case "sleep.awake": kind = "sleepAwake"
         case "sleep.rem": kind = "sleepREM"
         case "sleep.light": kind = "sleepCore"
         case "sleep.deep": kind = "sleepDeep"
-        case "sleep.start", "sleep.wake", "sleep.history", "sleep.consistency": kind = "sleepREM"
         case "activity.steps": kind = "stepCount"
         case "activity.distance": kind = "distanceWalkingRunning"
         case "activity.calories", "activity.activeCalories": kind = "activeEnergyBurned"
@@ -283,10 +355,8 @@ struct HealthDashboardDetailView: View {
         default: kind = nil
         }
         guard let kind else { return [] }
-        let sleepKinds = ["sleepREM", "sleepCore", "sleepDeep", "sleepAwake", "sleepUnspecified", "sleepInBed"]
-        if metric.id.hasPrefix("sleep.") && !["sleep.start", "sleep.wake", "sleep.history", "sleep.consistency"].contains(metric.id) {
-            return healthData.readings.filter { sleepKinds.contains($0.kind) && $0.startDate >= cutoff }
-                .sorted { $0.startDate < $1.startDate }
+        if metric.id.hasPrefix("sleep.") {
+            return sleepStageRecords.filter { $0.startDate >= cutoff }.sorted { $0.startDate < $1.startDate }
         }
         return healthData.records(kind, since: cutoff)
     }
@@ -331,7 +401,8 @@ struct HealthDashboardDetailView: View {
             return readingPresentation(records.last!, value: value, unit: "%")
         }
         if metric.id.hasPrefix("sleep.") {
-            let sleep = healthData.readings.filter { ["sleepREM", "sleepCore", "sleepDeep", "sleepUnspecified", "sleepAwake"].contains($0.kind) && $0.startDate >= (Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast) }
+            let sleep = sleepStageRecords.filter { $0.startDate >= (Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast) }
+            let sessions = sleepSessions(since: Calendar.current.date(byAdding: .day, value: -range.days, to: Date()) ?? .distantPast)
             if !sleep.isEmpty {
                 let relevant: [HealthReading]
                 switch metric.id {
@@ -339,20 +410,32 @@ struct HealthDashboardDetailView: View {
                 case "sleep.rem": relevant = sleep.filter { $0.kind == "sleepREM" }
                 case "sleep.light": relevant = sleep.filter { $0.kind == "sleepCore" }
                 case "sleep.deep": relevant = sleep.filter { $0.kind == "sleepDeep" }
-                case "sleep.start": return readingPresentation(sleep.min(by: { $0.startDate < $1.startDate })!, value: sleep.min(by: { $0.startDate < $1.startDate })!.startDate.formatted(date: .abbreviated, time: .shortened), unit: "")
-                case "sleep.wake": return readingPresentation(sleep.max(by: { $0.endDate < $1.endDate })!, value: sleep.max(by: { $0.endDate < $1.endDate })!.endDate.formatted(date: .abbreviated, time: .shortened), unit: "")
+                case "sleep.start":
+                    guard let latestSession = sessions.max(by: { ($0.map(\.endDate).max() ?? .distantPast) < ($1.map(\.endDate).max() ?? .distantPast) }),
+                          let first = latestSession.min(by: { $0.startDate < $1.startDate }) else { return .init(value: "Data unavailable", source: "No verified sleep session", timestamp: "Unavailable", available: false) }
+                    return readingPresentation(first, value: first.startDate.formatted(date: .abbreviated, time: .shortened), unit: "")
+                case "sleep.wake":
+                    guard let latestSession = sessions.max(by: { ($0.map(\.endDate).max() ?? .distantPast) < ($1.map(\.endDate).max() ?? .distantPast) }),
+                          let last = latestSession.max(by: { $0.endDate < $1.endDate }) else { return .init(value: "Data unavailable", source: "No verified sleep session", timestamp: "Unavailable", available: false) }
+                    return readingPresentation(last, value: last.endDate.formatted(date: .abbreviated, time: .shortened), unit: "")
                 default: relevant = sleep.filter { $0.kind != "sleepAwake" }
                 }
                 let totalSeconds = relevant.reduce(0) { $0 + $1.value }
                 let value: String
                 if metric.id == "sleep.history" {
-                    value = "\(Set(sleep.map { Calendar.current.startOfDay(for: $0.startDate) }).count) nights"
+                    value = "\(sessions.count) nights"
                 } else if metric.id == "sleep.duration" || metric.id == "sleep.asleep" {
                     value = String(format: "%.1f", totalSeconds / 3600)
                 } else {
                     value = "\(Int((totalSeconds / 60).rounded()))"
                 }
                 return .init(value: value, source: sourceLabel(sleep), timestamp: (sleep.max(by: { $0.endDate < $1.endDate })?.endDate ?? Date()).formatted(date: .abbreviated, time: .shortened), available: true)
+            }
+        }
+        if metric.id == "workout.pace" || metric.id == "workout.speed" {
+            if let latest = records.last {
+                let value = String(format: "%.1f", latest.value)
+                return readingPresentation(latest, value: value, unit: "")
             }
         }
         if metric.id == "activity.totalCalories" {
@@ -436,7 +519,7 @@ private struct HealthMetricDetailView: View {
 
     private var isHeartMetric: Bool { metric.id.hasPrefix("hr.") }
     private var relevantSamples: [BandHeartRateSample] {
-        isHeartMetric ? samples : []
+        isHeartMetric && metric.id != "hr.workout" ? samples : []
     }
 
     var body: some View {
